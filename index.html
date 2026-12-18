@@ -13,16 +13,23 @@
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{height:100%}
   body{
-    background:var(--bg); color:var(--text);
+    background:
+      radial-gradient(1200px 640px at 50% -12%, rgba(72,124,150,.20), transparent 62%),
+      radial-gradient(900px 560px at 84% 8%, rgba(150,86,64,.10), transparent 60%),
+      radial-gradient(1100px 700px at 12% 96%, rgba(40,66,88,.16), transparent 62%),
+      linear-gradient(180deg,#04070b 0%,#070b11 42%,#05070c 100%);
+    background-color:#04070b;
+    color:var(--text);
     font-family:"Segoe UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif;
     line-height:1.7; min-height:100%;
   }
+  /* 雨夜旧纸质感：极淡的斜向雨丝 + 纸面颗粒（纯 CSS / 内联 SVG，零额外请求） */
   body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
     background:
-      radial-gradient(1000px 480px at 50% -8%, rgba(56,189,248,.08), transparent 60%),
-      linear-gradient(rgba(248,113,113,.03) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(248,113,113,.03) 1px, transparent 1px);
-    background-size:auto,34px 34px,34px 34px}
+      repeating-linear-gradient(94deg, rgba(214,232,255,.030) 0 1px, transparent 1px 9px),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
+    background-size:auto,180px 180px;
+    opacity:.9}
 
   #hud{
     position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:14px;flex-wrap:wrap;
@@ -62,8 +69,8 @@
   .char .emoji{font-size:7rem;line-height:1;opacity:.9;filter:drop-shadow(0 6px 14px rgba(0,0,0,.55))}
 
   /* 舞台文字叠层（浅色渐显，无深色框） */
-  #overlay{position:absolute;left:0;right:0;bottom:0;padding:48px 18px 16px;
-    background:linear-gradient(180deg,rgba(248,244,236,0) 0%,rgba(248,244,236,.84) 40%,rgba(248,244,236,.97) 100%)}
+  #overlay{position:absolute;left:0;right:0;bottom:0;padding:30px 18px 14px;
+    background:linear-gradient(180deg,rgba(248,244,236,0) 0%,rgba(248,244,236,.42) 16%,rgba(248,244,236,.86) 46%,rgba(248,244,236,.96) 100%)}
   #speaker{display:inline-block;font-family:consolas,monospace;font-size:13px;letter-spacing:1px;
     padding:2px 12px;border-radius:6px;background:rgba(255,255,255,.9);border:1px solid rgba(120,90,60,.3);
     margin-bottom:8px}
@@ -348,7 +355,7 @@ function hasAll(list){ return list.every(c => game.clues.has(c)); }
 
 /* ================= 设置 ================= */
 const SET_KEY = 'dh_settings';
-const SET_DEF = { speed:'normal', auto:false, sfx:true, rain:true, font:'normal' };
+const SET_DEF = { speed:'normal', auto:false, sfx:true, rain:true, thunder:true, font:'normal' };
 let settings = Object.assign({}, SET_DEF, (function(){
   try{ return JSON.parse(localStorage.getItem(SET_KEY) || '{}'); }catch(e){ return {}; }
 })());
@@ -361,13 +368,15 @@ function applySettings(){
   document.body.classList.toggle('fs-l', settings.font === 'large');
   SFX.setEnabled(settings.sfx);
   SFX.setRain(settings.rain);
+  SFX.setThunder(settings.thunder !== false);
 }
 function speedMs(){ return settings.speed === 'fast' ? 420 : (settings.speed === 'slow' ? 1250 : 820); }
 
 /* ================= 音频（Web Audio 合成，零素材、无版权问题） ================= */
 const SFX = (function(){
   let ctx = null, master = null, rainSrc = null, rainGain = null;
-  let enabled = true, rainWanted = true;
+  let enabled = true, rainWanted = true, thunderWanted = true;
+  let bus = null, dropTimer = null, stormTimer = null, dropBuf = null, pinkCache = null;
 
   function ac(){
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -388,30 +397,134 @@ const SFX = (function(){
     for(let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     return buf;
   }
+  /* 粉红噪声（比白噪声闷，更像真实雨幕） */
+  function pinkBuf(sec){
+    if(pinkCache && pinkCache.duration >= sec) return pinkCache;
+    const c = ac(); if(!c) return null;
+    const len = Math.ceil(c.sampleRate * sec);
+    const buf = c.createBuffer(1, len, c.sampleRate);
+    const d = buf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for(let i = 0; i < len; i++){
+      const w = Math.random() * 2 - 1;
+      b0 = 0.99765 * b0 + w * 0.0990460;
+      b1 = 0.96300 * b1 + w * 0.2965164;
+      b2 = 0.57000 * b2 + w * 1.0526913;
+      d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.22;
+    }
+    pinkCache = buf;
+    return buf;
+  }
+  /* 雨：雨幕（低频咝咝）+ 中频雨丝 + 密密麻麻的雨点颗粒 = 淅淅沥沥的大雨 */
   function ensureRain(){
     const c = ac(); if(!c || rainSrc) return;
-    const src = c.createBufferSource(); src.buffer = noiseBuf(4); src.loop = true;
-    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 260;
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1450;
-    const g = c.createGain(); g.gain.value = 0;
-    src.connect(hp); hp.connect(lp); lp.connect(g); g.connect(master);
-    src.start();
-    const lfo = c.createOscillator(); lfo.frequency.value = 0.06;
-    const lg = c.createGain(); lg.gain.value = 0.022;
-    lfo.connect(lg); lg.connect(g.gain); lfo.start();
-    rainSrc = src; rainGain = g;
+    bus = c.createGain(); bus.gain.value = 0; bus.connect(master);
+
+    const bed = c.createBufferSource(); bed.buffer = pinkBuf(8); bed.loop = true;
+    const bedHP = c.createBiquadFilter(); bedHP.type='highpass'; bedHP.frequency.value = 140;
+    const bedLP = c.createBiquadFilter(); bedLP.type='lowpass'; bedLP.frequency.value = 620; bedLP.Q.value = 0.35;
+    const bedG = c.createGain(); bedG.gain.value = 0.62;
+    bed.connect(bedHP); bedHP.connect(bedLP); bedLP.connect(bedG); bedG.connect(bus);
+
+    const hiss = c.createBufferSource(); hiss.buffer = noiseBuf(6); hiss.loop = true;
+    const hBP = c.createBiquadFilter(); hBP.type='bandpass'; hBP.frequency.value = 3200; hBP.Q.value = 0.6;
+    const hG = c.createGain(); hG.gain.value = 0.055;
+    hiss.connect(hBP); hBP.connect(hG); hG.connect(bus);
+
+    const lfo = c.createOscillator(); lfo.frequency.value = 0.07;
+    const lg = c.createGain(); lg.gain.value = 0.12;
+    lfo.connect(lg); lg.connect(bedG.gain); lfo.start();
+
+    bed.start(); hiss.start();
+    rainSrc = bed; rainGain = bus;
+    dropBuf = noiseBuf(0.09);
+    startDrops();
   }
-  function rainLevel(){
-    return (!enabled || !rainWanted) ? 0 : 0.052;
+  /* 雨点颗粒：每 50ms 左右随机落一颗，音色随机，形成"噼噼啪啪"的层次 */
+  function startDrops(){
+    stopDrops();
+    const c = ac(); if(!c) return;
+    dropTimer = setInterval(function(){
+      if(!ctx || !enabled || !rainWanted || ctx.state !== 'running') return;
+      if(Math.random() < 0.42) return;
+      const t = ctx.currentTime;
+      const src = ctx.createBufferSource(); src.buffer = dropBuf;
+      const bp = ctx.createBiquadFilter(); bp.type='bandpass';
+      bp.frequency.value = 1800 + Math.random() * 3600;
+      bp.Q.value = 1.2 + Math.random() * 2.2;
+      const g = ctx.createGain();
+      const peak = 0.012 + Math.random() * 0.035;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04 + Math.random() * 0.06);
+      src.connect(bp); bp.connect(g); g.connect(bus);
+      src.start(t); src.stop(t + 0.12);
+    }, 52);
   }
-  function apply(){ if(rainGain && ctx) rainGain.gain.setTargetAtTime(rainLevel(), ctx.currentTime, 1.0); }
+  function stopDrops(){ if(dropTimer){ clearInterval(dropTimer); dropTimer = null; } }
+
+  function level(){ return (!enabled || !rainWanted) ? 0 : 0.55; }
+  function apply(){ if(rainGain && ctx) rainGain.gain.setTargetAtTime(level(), ctx.currentTime, 0.8); }
+
+  /* 雷：低频滚雷 + 次声轰鸣，power>0.7 再叠一层近雷的劈裂声 */
+  function thunder(power){
+    const c = ac(); if(!c || !enabled || !thunderWanted) return;
+    const p = Math.max(0.18, Math.min(1, power || 0.6));
+    const t = c.currentTime + 0.02;
+
+    const n = c.createBufferSource(); n.buffer = pinkBuf(3.4);
+    const lp = c.createBiquadFilter(); lp.type='lowpass';
+    lp.frequency.setValueAtTime(320 + 220 * p, t);
+    lp.frequency.exponentialRampToValueAtTime(88, t + 2.4);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.34 * p, t + 0.10);
+    g.gain.exponentialRampToValueAtTime(0.22 * p, t + 0.85);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 3.0);
+    n.connect(lp); lp.connect(g); g.connect(master); n.start(t); n.stop(t + 3.1);
+
+    const o = c.createOscillator(); o.type='sine';
+    o.frequency.setValueAtTime(48, t);
+    o.frequency.exponentialRampToValueAtTime(27, t + 1.7);
+    const og = c.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.13 * p, t + 0.18);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 2.1);
+    o.connect(og); og.connect(master); o.start(t); o.stop(t + 2.2);
+
+    if(p > 0.7){
+      const cr = c.createBufferSource(); cr.buffer = noiseBuf(0.6);
+      const bp = c.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value = 1250; bp.Q.value = 0.7;
+      const cg2 = c.createGain();
+      cg2.gain.setValueAtTime(0.0001, t);
+      cg2.gain.exponentialRampToValueAtTime(0.09 * p, t + 0.025);
+      cg2.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+      cr.connect(bp); bp.connect(cg2); cg2.connect(master); cr.start(t);
+    }
+  }
+  /* 平时偶尔打雷：40–90 秒随机一声远雷 */
+  function startStorm(){
+    if(stormTimer) return;
+    (function loop(){
+      const wait = (40 + Math.random() * 50) * 1000;
+      stormTimer = setTimeout(function(){
+        if(enabled && thunderWanted && rainWanted && ctx && ctx.state === 'running') thunder(0.30 + Math.random() * 0.35);
+        loop();
+      }, wait);
+    })();
+  }
+  function stopStorm(){ if(stormTimer){ clearTimeout(stormTimer); stormTimer = null; } }
 
   return {
     /* 必须由用户手势触发一次，浏览器才允许出声 */
-    unlock(){ const c = ac(); if(c) ensureRain(); apply(); },
+    unlock(){ const c = ac(); if(c) ensureRain(); apply(); startStorm(); },
     setEnabled(v){ enabled = !!v; apply(); },
     setRain(v){ rainWanted = !!v; if(rainWanted && ctx) ensureRain(); apply(); },
     rain(v){ rainWanted = !!v; if(rainWanted && ctx) ensureRain(); apply(); },
+    setThunder(v){ thunderWanted = !!v; },
+    thunder: thunder,
+    stormOn(){ startStorm(); },
+    stormOff(){ stopStorm(); },
     click(){
       const c = ac(); if(!c || !enabled) return;
       const o = c.createOscillator(), g = c.createGain();
@@ -913,6 +1026,46 @@ function escapeHtml(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','
 function v(el, html){ el.innerHTML = html; }
 
 /* 舞台：背景 / CG / 立绘 */
+/* 预加载：把要用的图先拉进缓存，切场景时直接出图（webp 优先，体积约为原 jpg 的 1/3） */
+const PRELOADED = {};
+let preQueue = [], preBusy = 0;
+function preload(url){
+  if(!url || PRELOADED[url] || typeof Image === 'undefined') return;
+  PRELOADED[url] = true;
+  preQueue.push(url);
+  pumpPreload();
+}
+function pumpPreload(){
+  const CONC = 3;
+  while(preBusy < CONC && preQueue.length){
+    const url = preQueue.shift();
+    preBusy++;
+    const im = new Image();
+    im.onload = im.onerror = function(){ preBusy--; pumpPreload(); };
+    im.src = url;
+  }
+}
+function preloadScene(s){
+  if(!s) return;
+  if(s.bg){ preload('' + s.bg + '.webp'); }
+  const cg = s.ending ? s.cg : chosenCg(s);
+  if(cg) preload('' + cg + '.webp');
+  (s.sprites || []).forEach(function(sp){
+    const f = spriteFile(sp.who, sp.expr);
+    if(f) preload('' + f + '.webp');
+  });
+}
+/* 从当前场景出发，把「下一步会去的地方」排到队首，其余空闲时慢慢补 */
+function preloadAround(s){
+  if(!s) return;
+  preloadScene(s);
+  const ids = [];
+  if(s.next) ids.push(s.next);
+  (s.choices || []).forEach(function(c){ if(c && c.end) ids.push(c.end); else if(c && c.go) ids.push(c.go); });
+  ids.forEach(function(id){ preloadScene(SCENES[id]); });
+  setTimeout(function(){ Object.keys(SCENES).forEach(function(id){ preloadScene(SCENES[id]); }); }, 1200);
+}
+
 function tryImg(img, bases, exts, onFail){
   if(typeof bases === 'string') bases = [bases];
   const tries = [];
@@ -938,13 +1091,13 @@ function renderStage(s){
   const chars = document.createElement('div'); chars.id = 'chars';
   stage.appendChild(bgImg); stage.appendChild(cgImg); stage.appendChild(chars);
 
-  if(s.bg){ tryImg(bgImg, [s.bg], ['jpg','png','webp']); }
+  if(s.bg){ preload('' + s.bg + '.webp'); tryImg(bgImg, [s.bg], ['webp','jpg','png']); }
   const cgName = chosenCg(s);
   if(cgName){
     bgImg.style.display='none';
     const cgBases = [cgName];
     if(s.cg && s.cg !== cgName) cgBases.push(s.cg);
-    tryImg(cgImg, cgBases, ['jpg','png','webp'], function(){ if(s.bg) tryImg(bgImg, [s.bg], ['jpg','png','webp']); });
+    tryImg(cgImg, cgBases, ['webp','jpg','png'], function(){ if(s.bg) tryImg(bgImg, [s.bg], ['webp','jpg','png']); });
   }
 
   (s.sprites || []).forEach((sp)=>{
@@ -955,7 +1108,7 @@ function renderStage(s){
     const f = spriteFile(sp.who, sp.expr);
     if(f){
       em.style.display = 'none';            // 有立绘时 emoji 只作兜底，不压在人物脸上
-      tryImg(im, [f], ['png','webp'], function(){ em.style.display = ''; });
+      tryImg(im, [f], ['webp','png'], function(){ em.style.display = ''; });
     }
     fig.appendChild(em); fig.appendChild(im);
     chars.appendChild(fig);
@@ -1183,10 +1336,12 @@ function go(id, advance, opts){
   if(cgName) markCG(cgName);
 
   if(!opts.silent){
-    if(s.die) SFX.death();
-    else if(s.timed){ SFX.bell(); SFX.heartbeat(); }
-    else if(s.time === 24) SFX.bell();
+    if(s.die){ SFX.death(); SFX.thunder(0.95); }
+    else if(s.timed){ SFX.bell(); SFX.heartbeat(); SFX.thunder(0.55); }
+    else if(s.time === 24){ SFX.bell(); SFX.thunder(0.78); }
+    else if(s.ending && (id === 'eTrue' || id === 'eOrigin')) SFX.thunder(0.45);
     else SFX.whoosh();
+    SFX.stormOn();
   }
 
   const lines = s._txt || s.text || [];
@@ -1204,6 +1359,7 @@ function go(id, advance, opts){
   document.body.classList.toggle('night', game.hour >= 22);
   document.body.classList.remove('title');
   autoSave();
+  preloadAround(s);
   if(!opts.silent) window.scrollTo({top:0, behavior:'smooth'});
 }
 
@@ -1308,7 +1464,7 @@ function showTitle(){
   const cgN = Object.keys(gotCG()).length;
   app.innerHTML =
     '<div id="menu-screen">' +
-      '<div class="hero"><img src="cg_title.jpg" onerror="this.style.display=\'none\'" alt="">' +
+      '<div class="hero"><img src="cg_title.webp" onerror="this.src=\'cg_title.jpg\'" alt="">' +
         '<div class="veil"></div>' +
         '<div class="ttl"><h1>死亡回溯：24:00</h1>' +
         '<div class="en">DEATH LOOP : 24:00</div>' +
@@ -1325,6 +1481,10 @@ function showTitle(){
       '<div class="menu-foot">Monster AI+X 跨专业 AI 应用大赛 ｜ 选题① AI 文字冒险</div>' +
     '</div>';
   refreshHUD();
+  SFX.stormOff();
+  preload('cg_title.webp');
+  preloadScene(SCENES.s_intro);
+  setTimeout(function(){ preloadScene(SCENES.s_intro); }, 400);
 }
 function showNewGame(){
   document.body.classList.add('title');
@@ -1398,7 +1558,8 @@ function showSettings(){
   let h = '';
   h += '<div class="set-row"><span>文字速度</span>' + seg('speed', [['slow','慢'],['normal','正常'],['fast','快']]) + '</div>';
   h += '<div class="set-row"><span>音效 / 钟声</span>' + seg('sfx', [['true','开'],['false','关']]) + '</div>';
-  h += '<div class="set-row"><span>雨声底噪</span>' + seg('rain', [['true','开'],['false','关']]) + '</div>';
+  h += '<div class="set-row"><span>雨声</span>' + seg('rain', [['true','开'],['false','关']]) + '</div>';
+  h += '<div class="set-row"><span>雷声</span>' + seg('thunder', [['true','开'],['false','关']]) + '</div>';
   h += '<div class="set-row"><span>字号</span>' + seg('font', [['small','小'],['normal','标准'],['large','大']]) + '</div>';
   h += '<div style="margin-top:12px;color:var(--slate);font-size:11.5px;font-family:consolas,monospace;line-height:1.8">' +
        '快捷键：空格/回车＝继续　Esc＝菜单　Tab＝残片图鉴' +
