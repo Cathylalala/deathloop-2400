@@ -1,0 +1,1614 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>死亡回溯：24:00</title>
+<style>
+  :root{
+    --bg:#070a0f; --panel:#0d1219; --panel2:#121a24; --line:#1e2a3a;
+    --cyan:#38bdf8; --green:#4ade80; --yellow:#facc15; --orange:#fb923c;
+    --magenta:#e879f9; --red:#f87171; --gold:#fbbf24; --slate:#94a3b8; --text:#dbe7f3;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:"Segoe UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+    line-height:1.7; min-height:100%;
+  }
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+    background:
+      radial-gradient(1000px 480px at 50% -8%, rgba(56,189,248,.08), transparent 60%),
+      linear-gradient(rgba(248,113,113,.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(248,113,113,.03) 1px, transparent 1px);
+    background-size:auto,34px 34px,34px 34px}
+
+  #hud{
+    position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+    padding:9px 14px;background:rgba(7,10,15,.94);border-bottom:1px solid var(--line);
+    font-family:"Consolas",monospace;font-size:12.5px;
+  }
+  #hud .brand{color:var(--red);font-weight:700;letter-spacing:.5px}
+  #hud .stat{color:var(--slate)}
+  #hud .stat b{color:var(--red)}
+  #hud .stat.ev b{color:var(--yellow)}
+  #hud .time{margin-left:auto;display:flex;align-items:center;gap:8px}
+  #hud .tbar{width:130px;height:7px;background:var(--line);border-radius:5px;overflow:hidden;border:1px solid #25334a}
+  #hud .tbar>i{display:block;height:100%;background:linear-gradient(90deg,var(--orange),var(--red));border-radius:5px;transition:width .3s}
+  #hud button{background:var(--panel2);border:1px solid var(--line);color:var(--slate);border-radius:6px;
+    padding:5px 10px;cursor:pointer;font-family:inherit;font-size:12px}
+  #hud button:hover{color:var(--cyan);border-color:var(--cyan)}
+
+  #game{position:relative;width:100%;max-width:860px;margin:0 auto;padding-bottom:20px;z-index:1;
+    animation:sceneIn .42s ease both}
+  @keyframes sceneIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+  /* 临近午夜：画面压暗 + 边缘暗角 */
+  body.night #stage{filter:saturate(.92) brightness(.9)}
+  body.title #hud{display:none}
+  body.night::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:5;
+    box-shadow:inset 0 0 240px rgba(0,0,0,.8);transition:box-shadow .8s}
+
+  /* 舞台：背景 + CG + 立绘 */
+  #stage{position:relative;height:min(52vh,520px);min-height:300px;overflow:hidden;cursor:pointer;
+    background:linear-gradient(180deg,#0a0e16 0%,#141a28 55%,#0c0f18 100%);border-bottom:1px solid var(--line)}
+  #stage img.bg,#stage img.cg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  /* 空 CG 图不能带不透明底色，否则会盖住背景（原 background:#000 会把整个舞台压黑） */
+  #stage img.cg{background:transparent}
+  #chars{position:absolute;inset:0;pointer-events:none}
+  .char{position:absolute;bottom:0;width:40%;max-width:240px;height:88%;text-align:center}
+  .char.left{left:-2%} .char.center{left:50%;transform:translateX(-50%)} .char.right{right:-2%}
+  .char img{height:100%;max-width:100%;object-fit:contain;filter:drop-shadow(0 8px 18px rgba(0,0,0,.5))}
+  .char .emoji{font-size:7rem;line-height:1;opacity:.9;filter:drop-shadow(0 6px 14px rgba(0,0,0,.55))}
+
+  /* 舞台文字叠层（浅色渐显，无深色框） */
+  #overlay{position:absolute;left:0;right:0;bottom:0;padding:48px 18px 16px;
+    background:linear-gradient(180deg,rgba(248,244,236,0) 0%,rgba(248,244,236,.84) 40%,rgba(248,244,236,.97) 100%)}
+  #speaker{display:inline-block;font-family:consolas,monospace;font-size:13px;letter-spacing:1px;
+    padding:2px 12px;border-radius:6px;background:rgba(255,255,255,.9);border:1px solid rgba(120,90,60,.3);
+    margin-bottom:8px}
+  .sp-你{color:#2a6f97} .sp-苏晴{color:#3a7d44} .sp-陆沉{color:#7a4a9a}
+  .sp-白薇{color:#a17a16} .sp-林伯{color:#b35a1f} .sp-时间{color:#b3261e}
+  .sp-镜中人{color:#7a4a9a} .sp-旁白{color:#6b6459}
+  #msg{font-size:16px;color:#1b2430;min-height:1.4em;line-height:1.85}
+  .line{opacity:0;animation:lineIn .55s ease forwards;margin-bottom:3px}
+  .line.instant{opacity:1;animation:none}
+  @keyframes lineIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  #skipHint{position:absolute;right:16px;bottom:6px;font-size:11px;letter-spacing:1px;
+    color:#7a6a5a;font-family:consolas,monospace;background:rgba(255,255,255,.65);
+    padding:2px 9px;border-radius:10px;cursor:pointer;user-select:none}
+
+  /* 选项：在场景图下方，浅色 / 无深框 */
+  #choices{margin-top:14px;display:flex;flex-direction:column;gap:10px}
+  #choices .btn{background:rgba(250,246,238,.95);color:#1b2430;border:1px solid rgba(120,90,60,.28);
+    border-radius:10px;padding:12px 16px;font-size:15px;box-shadow:0 8px 22px rgba(0,0,0,.22);
+    transition:.15s;text-align:left;width:100%;cursor:pointer;font-family:inherit;line-height:1.5}
+  #choices .btn:hover{background:#fffdf7;color:#111;border-color:#b98b6a;box-shadow:0 10px 26px rgba(0,0,0,.3)}
+  #choices .btn .idx{color:#b0492f}
+  #choices .btn.primary{color:#7a3b2e;border-color:rgba(160,80,50,.5);text-align:center;font-weight:600}
+  #choices .btn.chip{border-style:dashed;border-color:#c8a15a;color:#8a5a1e;background:rgba(255,250,240,.85)}
+  #choices .btn.seen{opacity:.6}
+
+  .btn{display:block;width:100%;text-align:left;background:var(--panel2);color:var(--text);
+    border:1px solid var(--line);border-radius:8px;padding:11px 14px;font-size:15px;cursor:pointer;
+    transition:.15s;font-family:inherit;line-height:1.5}
+  .btn:hover{border-color:var(--cyan);color:#fff;box-shadow:0 0 14px rgba(56,189,248,.15)}
+  .btn .idx{color:var(--red);font-family:consolas,monospace;margin-right:10px}
+  .btn.primary{border-color:var(--cyan);color:var(--cyan);text-align:center;font-weight:600}
+  .btn.lock{opacity:.5;color:var(--slate);border-style:dashed;cursor:not-allowed}
+  .btn.lock:hover{border-color:var(--line);color:var(--slate);box-shadow:none;transform:none}
+  .btn.chip{border-style:dashed;border-color:var(--gold);color:var(--gold)}
+  .btn.seen{opacity:.6}
+
+  /* 标题 / 开始界面 */
+  #title-screen{text-align:center;padding:40px 16px 30px;z-index:1;position:relative}
+  #title-screen h1{font-size:32px;letter-spacing:5px;color:#fff;margin-bottom:6px}
+  #title-screen .sub{color:var(--slate);margin-bottom:4px;font-size:13px}
+  #title-screen .tail{color:var(--slate);font-size:12px;font-family:consolas,monospace;margin-bottom:18px}
+  .start-card{max-width:460px;margin:0 auto;background:var(--panel);border:1px solid var(--line);
+    border-radius:12px;padding:18px;text-align:left}
+  .start-card label{display:block;color:var(--slate);font-size:13px;margin:10px 0 6px}
+  .gbtn{display:inline-block;background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    border-radius:8px;padding:9px 16px;margin:3px 6px 3px 0;cursor:pointer;font-size:14px}
+  .gbtn.on{border-color:var(--red);color:#fff;background:rgba(248,113,113,.12)}
+  .gbtn:hover{border-color:var(--cyan)}
+  #nameInput{width:100%;background:#05090f;border:1px solid var(--line);border-radius:8px;color:var(--cyan);
+    padding:10px 12px;font-size:15px}
+  #nameInput:focus{outline:none;border-color:var(--cyan)}
+
+  /* 结局卡 */
+  .ending{text-align:center;padding:26px 16px;background:rgba(248,244,236,.97);
+    border:1px solid rgba(120,90,60,.25);border-radius:14px}
+  .ending .badge{font-family:consolas,monospace;font-size:12px;letter-spacing:3px;display:inline-block;
+    padding:2px 12px;border-radius:20px;border:1px solid;margin-bottom:10px}
+  .ending h2{font-size:28px;letter-spacing:3px;margin-bottom:12px}
+  .ending .lines{font-size:15.5px;white-space:pre-line;margin-bottom:16px;line-height:1.9;color:#2a3440}
+  .ending .statline{font-family:consolas,monospace;color:#6b5b4d;font-size:13px;margin-bottom:18px}
+  .end-eTrue h2,.end-eTrue .badge{color:var(--green)}
+  .end-eClock h2,.end-eClock .badge{color:var(--cyan)}
+  .end-eLoop h2,.end-eLoop .badge{color:var(--orange)}
+  .end-eNight h2,.end-eNight .badge{color:var(--red)}
+  .end-eFire h2,.end-eFire .badge{color:var(--red)}
+  .end-eLeave h2,.end-eLeave .badge{color:var(--gold)}
+  .end-eBeyond h2,.end-eBeyond .badge{color:var(--gold)}
+  .end-eStay h2,.end-eStay .badge{color:var(--magenta)}
+  .end-eOrigin h2,.end-eOrigin .badge{color:var(--gold)}
+
+  /* 模态（图鉴） */
+  #modal{position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:60;display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:30px 14px}
+  #modal.show{display:flex}
+  #modal .card{width:100%;max-width:520px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+  #modal h3{color:var(--cyan);letter-spacing:2px;margin-bottom:12px;font-size:16px}
+  #modal .item{display:flex;justify-content:space-between;padding:8px 4px;border-bottom:1px dashed var(--line);font-size:14px}
+  #modal .item.lock{color:#4b5563}
+  #modal .close{margin-top:14px;width:100%}
+
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);
+    background:var(--panel2);border:1px solid var(--yellow);color:var(--yellow);padding:9px 18px;
+    border-radius:22px;font-size:13px;opacity:0;transition:.25s;pointer-events:none;z-index:70;font-family:consolas,monospace}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .foot{margin-top:24px;text-align:center;color:#2b3648;font-size:12px;font-family:consolas,monospace;letter-spacing:1px}
+  /* ============ 主菜单 / 封面 ============ */
+  #menu-screen{max-width:620px;margin:0 auto;padding:0 14px 40px;position:relative;z-index:1}
+  .hero{position:relative;height:min(36vh,290px);border-radius:0 0 16px 16px;overflow:hidden;
+    border:1px solid var(--line);border-top:none;background:linear-gradient(160deg,#0b1220,#16202e 60%,#0a0f16)}
+  .hero>img{width:100%;height:100%;object-fit:cover;opacity:.72;display:block}
+  .hero .veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(7,10,15,.1) 0%,rgba(7,10,15,.55) 55%,rgba(7,10,15,.96) 100%)}
+  .hero .ttl{position:absolute;left:0;right:0;bottom:12px;text-align:center}
+  .hero .ttl h1{font-size:30px;letter-spacing:6px;color:#fff;text-shadow:0 4px 18px rgba(0,0,0,.8)}
+  .hero .ttl .en{font-family:consolas,monospace;font-size:11px;letter-spacing:3px;color:#9fb0c4}
+  .hero .ttl .tag{font-size:11.5px;color:#8fa1b6;margin-top:6px;letter-spacing:1px}
+  .menu-list{display:flex;flex-direction:column;gap:9px;margin-top:16px}
+  .menu-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;cursor:pointer;font-family:inherit;
+    background:rgba(18,26,36,.9);border:1px solid var(--line);border-radius:10px;padding:11px 14px;color:var(--text);
+    transition:.15s;font-size:15px}
+  .menu-item:hover{border-color:var(--cyan);transform:translateX(2px)}
+  .menu-item .k{font-family:consolas,monospace;font-size:11px;color:#5b6b80;width:16px}
+  .menu-item .t{flex:1}
+  .menu-item small{display:block;color:var(--slate);font-size:11.5px;font-family:consolas,monospace;margin-top:2px}
+  .menu-item.dis{opacity:.42;cursor:not-allowed}
+  .menu-item.dis:hover{border-color:var(--line);transform:none}
+  .menu-foot{margin-top:14px;text-align:center;color:#3b4a5e;font-size:11.5px;font-family:consolas,monospace}
+
+  /* ============ 存档 ============ */
+  .save-row{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:9px;
+    margin-bottom:8px;background:var(--panel2);font-size:13px}
+  .save-row.empty{opacity:.55;border-style:dashed}
+  .save-row .meta{flex:1;text-align:left;line-height:1.5}
+  .save-row .meta .t{color:var(--cyan);font-family:consolas,monospace;font-size:11px}
+  .save-row .meta .d{color:var(--slate);font-size:11.5px;font-family:consolas,monospace}
+  .save-row .act{display:flex;gap:6px}
+  .save-row .act button{background:transparent;border:1px solid var(--line);color:var(--slate);border-radius:6px;
+    padding:4px 9px;font-size:12px;cursor:pointer;font-family:inherit}
+  .save-row .act button:hover{color:var(--cyan);border-color:var(--cyan)}
+
+  /* ============ 设置 ============ */
+  .set-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 2px;
+    border-bottom:1px dashed var(--line);font-size:14px}
+  .seg{display:flex;gap:6px}
+  .seg span{padding:4px 10px;border:1px solid var(--line);border-radius:6px;font-size:12px;cursor:pointer;color:var(--slate)}
+  .seg span.on{border-color:var(--red);color:#fff;background:rgba(248,113,113,.14)}
+
+  /* ============ CG 图鉴 ============ */
+  .cg-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .cg-cell{position:relative;aspect-ratio:16/9;border:1px solid var(--line);border-radius:8px;overflow:hidden;
+    background:#0a0f16;display:flex;align-items:center;justify-content:center;font-size:11px;color:#3f4c5e;
+    cursor:pointer;text-align:center;padding:4px}
+  .cg-cell img{width:100%;height:100%;object-fit:cover}
+  .cg-cell .cap{position:absolute;left:0;right:0;bottom:0;padding:9px 4px 3px;font-size:10.5px;
+    background:linear-gradient(transparent,rgba(0,0,0,.85));color:#dfe7f1;line-height:1.2}
+  .cg-cell:hover{border-color:var(--cyan)}
+
+  /* ============ 行动地图 ============ */
+  .map-head{display:flex;justify-content:space-between;align-items:center;font-family:consolas,monospace;
+    font-size:12px;color:var(--slate);margin-bottom:8px}
+  .map-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .map-card{position:relative;border:1px solid var(--line);border-radius:12px;padding:11px 12px;text-align:left;
+    cursor:pointer;transition:.15s;font-family:inherit;color:var(--text);background:rgba(18,26,36,.92)}
+  .map-card:hover{border-color:var(--cyan);transform:translateY(-2px)}
+  .map-card .ic{font-size:19px;line-height:1;margin-bottom:6px;display:block}
+  .map-card .nm{display:block;font-size:14px;color:#fff;line-height:1.45}
+  .map-card .cost{display:block;font-family:consolas,monospace;font-size:11px;color:var(--gold);margin-top:5px;line-height:1.4}
+  .map-card.done{opacity:.5}
+  .map-card.wide{grid-column:1 / -1;text-align:center}
+
+  /* ============ 限时选择 ============ */
+  #timerWrap{margin-top:12px}
+  #timerWrap .lbl{font-family:consolas,monospace;font-size:11px;color:var(--red);margin-bottom:4px;letter-spacing:1px}
+  #timerWrap .bar{height:6px;background:var(--line);border-radius:4px;overflow:hidden}
+  #timerWrap .bar>i{display:block;height:100%;width:100%;background:linear-gradient(90deg,var(--gold),var(--red));transition:width .2s linear}
+
+  /* ============ 真相板 ============ */
+  .tb-wrap{max-width:860px;margin:0 auto;padding:20px 14px 30px;position:relative;z-index:1}
+  .tb-title{text-align:center;color:var(--gold);letter-spacing:4px;font-size:19px;margin-bottom:6px}
+  .tb-sub{text-align:center;color:var(--slate);font-size:12px;font-family:consolas,monospace;margin-bottom:16px;line-height:1.7}
+  .tb-slots{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}
+  .tb-slot{min-height:78px;border:1px dashed #3a4a60;border-radius:10px;padding:9px 11px;background:rgba(13,18,25,.85);cursor:pointer}
+  .tb-slot .q{font-size:12px;color:var(--slate);margin-bottom:6px}
+  .tb-slot .pl{font-size:13px;color:#4b5563}
+  .tb-slot.filled{border-style:solid;border-color:var(--gold)}
+  .tb-slot.filled .pl{color:var(--gold)}
+  .tb-slot.bad{animation:shake .3s}
+  .tb-pool{display:flex;flex-wrap:wrap;gap:8px}
+  .tb-chip{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:20px;
+    padding:6px 12px;font-size:13px;cursor:pointer;font-family:inherit}
+  .tb-chip.sel{border-color:var(--cyan);color:var(--cyan);box-shadow:0 0 12px rgba(56,189,248,.25)}
+  .tb-chip.used{opacity:.32}
+  @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+
+  /* ============ 成就 / 回顾 ============ */
+  .achv{display:flex;gap:8px;align-items:center;padding:7px 2px;border-bottom:1px dashed var(--line);font-size:13px}
+  .achv.lock{color:#3f4c5e}
+  .bl-item{margin-bottom:11px;font-size:13.5px;line-height:1.65;color:#c6d4e4}
+  .bl-item .who{display:block;font-family:consolas,monospace;font-size:11px;color:var(--cyan);margin-bottom:1px}
+
+  /* 字号档位 */
+  body.fs-s #msg{font-size:14.5px}
+  body.fs-l #msg{font-size:18.5px}
+
+  @media (max-width:540px){
+    #title-screen h1{font-size:26px}
+    .char .emoji{font-size:5rem}
+    #msg{font-size:15px}
+    .hero{height:200px}
+    .hero .ttl h1{font-size:24px;letter-spacing:4px}
+    .map-grid{grid-template-columns:1fr}
+    .tb-slots{grid-template-columns:1fr}
+    .cg-grid{grid-template-columns:repeat(2,1fr)}
+    #hud{gap:9px;font-size:11.5px}
+    #hud .tbar{width:80px}
+  }
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <span class="brand">◈ 死亡回溯 / 24:00</span>
+  <span class="stat">循环 <b id="loopVal">第 1 次</b></span>
+  <span class="stat ev">残片 🧩 <b id="clueVal">0</b></span>
+  <span class="time">时间 <span id="timeVal">17:00</span>
+    <span class="tbar"><i id="timeFill" style="width:0%"></i></span></span>
+  <button id="clueBtn">残片图鉴</button>
+  <button id="endBtn">结局图鉴</button>
+  <button id="menuBtn">☰ 菜单</button>
+</div>
+
+<main id="app"></main>
+<div id="toast"></div>
+<div id="modal"><div class="card"><h3 id="modalTitle"></h3><div id="modalBody"></div><button class="btn primary close" onclick="closeModal()">关闭</button></div></div>
+
+<script>
+/* =====================================================================
+   死亡回溯：24:00 —— 国风新中式悬疑 AVG（视觉小说）
+   纯静态：无后端/无数据库/无API Key。图片未生成时自动用emoji与配色占位。
+   ================================================================== */
+
+const game = {
+  gender : 'f',   // f | m | ghost
+  name   : '你',
+  hour   : 17,
+  loop   : 1,
+  clues  : new Set(),
+  bond   : new Set(),   // 支线：已交心的角色（林伯/苏晴/白薇/陆沉）
+};
+let curId = null;
+const KEYCLUES = ['F7','F8','F9','F10'];
+
+const WHO_ICON = { '旁白':'📜','你':null,'苏晴':'👩‍⚕️','陆沉':'✒️','白薇':'👗','林伯':'👴','镜中人':'🪞','时间':'⏳' };
+const SPRITE_PREFIX = { '苏晴':'suqing','陆沉':'luchen','白薇':'baiwei','林伯':'linbo','你':'hero','镜中人':'mirror' };
+function avatar(who){
+  if(who === '你'){ return game.gender==='f' ? '👩' : (game.gender==='m' ? '👨' : '👤'); }
+  return WHO_ICON[who] || '📜';
+}
+function spriteFile(who, expr){
+  if(who === '你'){ return 'hero_' + game.gender + '_' + (expr||'neutral'); }
+  const p = SPRITE_PREFIX[who]; if(!p) return null;
+  return p + '_' + (expr||'neutral');
+}
+
+const CLUES = {
+  F1:'日记残页', F2:'停电的值房记录', F3:'白薇的信', F4:'凶手的影子',
+  F5:'林伯的钥匙', F6:'苏晴的真名', F7:'镜子的异样', F8:'循环的真相',
+  F9:'祠堂的族谱', F10:'井中之物', F11:'陆沉的手稿', F12:'停电那三分钟'
+};
+const ENDINGS = {
+  eTrue:'真相 · 破晓', eOrigin:'真 · 归还', eClock:'好 · 砸钟逃出', eLoop:'普通 · 无解循环', eNight:'坏 · 永夜',
+  eFire:'焚庄 · 同归于尽', eLeave:'隐藏 · 出山', eBeyond:'隐藏 · 轮回之外', eStay:'悲 · 留下来'
+};
+
+const app = document.getElementById('app');
+const toastEl = document.getElementById('toast');
+const loopVal = document.getElementById('loopVal');
+const clueVal = document.getElementById('clueVal');
+const timeVal = document.getElementById('timeVal');
+const timeFill = document.getElementById('timeFill');
+const modal = document.getElementById('modal');
+
+function refreshHUD(){
+  loopVal.textContent = '第 ' + game.loop + ' 次';
+  clueVal.textContent = game.clues.size;
+  timeVal.textContent = game.hour + ':00';
+  timeFill.style.width = Math.min(100, Math.round((game.hour - 17) / 7 * 100)) + '%';
+}
+function toast(t){
+  toastEl.textContent = t; toastEl.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(()=>toastEl.classList.remove('show'), 1700);
+}
+function addClue(id){
+  if(game.clues.has(id)) return false;
+  game.clues.add(id);
+  toast('🧩 记忆残片 +1：' + CLUES[id] + '（' + game.clues.size + '/12）');
+  SFX.bell();
+  refreshHUD();
+  if(game.clues.size >= 6) unlockAchv('a_half');
+  if(game.clues.size >= 12) unlockAchv('a_all');
+  return true;
+}
+function hasAll(list){ return list.every(c => game.clues.has(c)); }
+
+/* ================= 设置 ================= */
+const SET_KEY = 'dh_settings';
+const SET_DEF = { speed:'normal', auto:false, sfx:true, rain:true, font:'normal' };
+let settings = Object.assign({}, SET_DEF, (function(){
+  try{ return JSON.parse(localStorage.getItem(SET_KEY) || '{}'); }catch(e){ return {}; }
+})());
+function saveSettings(){
+  try{ localStorage.setItem(SET_KEY, JSON.stringify(settings)); }catch(e){}
+  applySettings();
+}
+function applySettings(){
+  document.body.classList.toggle('fs-s', settings.font === 'small');
+  document.body.classList.toggle('fs-l', settings.font === 'large');
+  SFX.setEnabled(settings.sfx);
+  SFX.setRain(settings.rain);
+}
+function speedMs(){ return settings.speed === 'fast' ? 420 : (settings.speed === 'slow' ? 1250 : 820); }
+
+/* ================= 音频（Web Audio 合成，零素材、无版权问题） ================= */
+const SFX = (function(){
+  let ctx = null, master = null, rainSrc = null, rainGain = null;
+  let enabled = true, rainWanted = true;
+
+  function ac(){
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return null;
+    if(!ctx){
+      ctx = new AC();
+      master = ctx.createGain();
+      master.gain.value = 0.85;
+      master.connect(ctx.destination);
+    }
+    if(ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+  function noiseBuf(sec){
+    const c = ac(); if(!c) return null;
+    const buf = c.createBuffer(1, Math.max(1, Math.ceil(c.sampleRate * sec)), c.sampleRate);
+    const d = buf.getChannelData(0);
+    for(let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return buf;
+  }
+  function ensureRain(){
+    const c = ac(); if(!c || rainSrc) return;
+    const src = c.createBufferSource(); src.buffer = noiseBuf(4); src.loop = true;
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 260;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1450;
+    const g = c.createGain(); g.gain.value = 0;
+    src.connect(hp); hp.connect(lp); lp.connect(g); g.connect(master);
+    src.start();
+    const lfo = c.createOscillator(); lfo.frequency.value = 0.06;
+    const lg = c.createGain(); lg.gain.value = 0.022;
+    lfo.connect(lg); lg.connect(g.gain); lfo.start();
+    rainSrc = src; rainGain = g;
+  }
+  function rainLevel(){
+    return (!enabled || !rainWanted) ? 0 : 0.052;
+  }
+  function apply(){ if(rainGain && ctx) rainGain.gain.setTargetAtTime(rainLevel(), ctx.currentTime, 1.0); }
+
+  return {
+    /* 必须由用户手势触发一次，浏览器才允许出声 */
+    unlock(){ const c = ac(); if(c) ensureRain(); apply(); },
+    setEnabled(v){ enabled = !!v; apply(); },
+    setRain(v){ rainWanted = !!v; if(rainWanted && ctx) ensureRain(); apply(); },
+    rain(v){ rainWanted = !!v; if(rainWanted && ctx) ensureRain(); apply(); },
+    click(){
+      const c = ac(); if(!c || !enabled) return;
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'square'; o.frequency.value = 1180;
+      g.gain.setValueAtTime(0.035, c.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.045);
+      o.connect(g); g.connect(master); o.start(); o.stop(c.currentTime + 0.05);
+    },
+    bell(){
+      const c = ac(); if(!c || !enabled) return;
+      const t = c.currentTime;
+      [174, 232, 349].forEach(function(f, i){
+        const o = c.createOscillator(), g = c.createGain();
+        o.type = 'sine'; o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.12 / (i + 1), t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 2.6);
+        o.connect(g); g.connect(master); o.start(t); o.stop(t + 2.7);
+      });
+    },
+    heartbeat(){
+      const c = ac(); if(!c || !enabled) return;
+      const t = c.currentTime;
+      [0, 0.24].forEach(function(off, i){
+        const o = c.createOscillator(), g = c.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(62, t + off);
+        o.frequency.exponentialRampToValueAtTime(38, t + off + 0.16);
+        g.gain.setValueAtTime(0.0001, t + off);
+        g.gain.exponentialRampToValueAtTime(i ? 0.1 : 0.16, t + off + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + off + 0.28);
+        o.connect(g); g.connect(master); o.start(t + off); o.stop(t + off + 0.3);
+      });
+    },
+    death(){
+      const c = ac(); if(!c || !enabled) return;
+      const t = c.currentTime;
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(120, t);
+      o.frequency.exponentialRampToValueAtTime(28, t + 1.5);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.13, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
+      o.connect(lp); lp.connect(g); g.connect(master); o.start(t); o.stop(t + 1.7);
+      const n = c.createBufferSource(); n.buffer = noiseBuf(0.9);
+      const ng = c.createGain(); ng.gain.setValueAtTime(0.09, t);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+      n.connect(ng); ng.connect(master); n.start(t);
+    },
+    whoosh(){
+      const c = ac(); if(!c || !enabled) return;
+      const t = c.currentTime;
+      const n = c.createBufferSource(); n.buffer = noiseBuf(0.5);
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(320, t);
+      bp.frequency.exponentialRampToValueAtTime(1800, t + 0.35);
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.05, t + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      n.connect(bp); bp.connect(g); g.connect(master); n.start(t);
+    }
+  };
+})();
+
+/* ================= 存档（3 手动档 + 1 自动档） ================= */
+const SAVE_VER = 2;
+function pad2(n){ return String(n).padStart(2, '0'); }
+function timeStr(ts){ const d = new Date(ts); return (d.getMonth()+1) + '/' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+function snapshot(){
+  return {
+    ver: SAVE_VER, gender: game.gender, name: game.name, hour: game.hour, loop: game.loop,
+    clues: Array.from(game.clues), bond: Array.from(game.bond), curId: curId, ts: Date.now()
+  };
+}
+function writeSave(slot, data){ try{ localStorage.setItem('dh_save_' + slot, JSON.stringify(data)); }catch(e){} }
+function readSave(slot){ try{ return JSON.parse(localStorage.getItem('dh_save_' + slot) || 'null'); }catch(e){ return null; } }
+function dropSave(slot){ try{ localStorage.removeItem('dh_save_' + slot); }catch(e){} }
+function autoSave(){
+  if(!curId) return;
+  const s = SCENES[curId];
+  if(!s || s.ending) return;
+  writeSave(0, snapshot());
+}
+function applySave(d){
+  if(!d || !d.curId || !SCENES[d.curId]){ toast('存档版本不匹配，无法读取'); return; }
+  game.gender = d.gender || 'f';
+  game.name = d.name || '你';
+  game.hour = d.hour || 17;
+  game.loop = d.loop || 1;
+  game.clues = new Set(d.clues || []);
+  game.bond = new Set(d.bond || []);
+  backlog = [];
+  closeModal();
+  go(d.curId, 0, { silent:true });
+  toast('已读取存档 · 第 ' + game.loop + ' 次循环');
+}
+function loadSlot(slot){
+  const d = readSave(slot);
+  if(!d){ toast('这个档位是空的'); return; }
+  applySave(d);
+}
+
+/* ================= 对话回顾 ================= */
+let backlog = [];
+const BL_MAX = 240;
+
+/* ================= 成就 ================= */
+const ACHV = {
+  a_death:'第一次死去', a_half:'残片过半', a_all:'集齐十二残片',
+  a_end:'走出一个结局', a_true:'抵达破晓', a_origin:'归还名讳',
+  a_bond:'四人的信任', a_allend:'八个结局全收集'
+};
+function gotAchv(){ try{ return JSON.parse(localStorage.getItem('dh_achv') || '{}'); }catch(e){ return {}; } }
+function unlockAchv(k){
+  const g = gotAchv();
+  if(g[k] || !ACHV[k]) return;
+  g[k] = Date.now();
+  try{ localStorage.setItem('dh_achv', JSON.stringify(g)); }catch(e){}
+  toast('🏆 成就解锁：' + ACHV[k]);
+  SFX.bell();
+}
+
+/* ================= CG 图鉴 ================= */
+const CG_LIST = [
+  { n:'cg_title',        t:'封面' },
+  { n:'cg_death',        t:'午夜之死' },
+  { n:'cg_shadow',       t:'影子' },
+  { n:'cg_mirror',       t:'镜厅' },
+  { n:'cg_basement',     t:'地窖' },
+  { n:'cg_end_truth',    t:'破晓' },
+  { n:'cg_end_origin',   t:'归还' },
+  { n:'cg_end_beyond',   t:'轮回之外' },
+  { n:'cg_end_stay',     t:'留下来' },
+  { n:'cg_end_clock',    t:'砸钟逃出' },
+  { n:'cg_end_loop',     t:'无解循环' },
+  { n:'cg_end_night',    t:'永夜' },
+  { n:'cg_end_fire',     t:'同归于尽' },
+  { n:'cg_end_leave',    t:'出山' }
+];
+function gotCG(){ try{ return JSON.parse(localStorage.getItem('dh_cg') || '{}'); }catch(e){ return {}; } }
+function markCG(n){
+  if(!n) return;
+  const g = gotCG();
+  if(g[n]) return;
+  g[n] = Date.now();
+  try{ localStorage.setItem('dh_cg', JSON.stringify(g)); }catch(e){}
+}
+
+function resolveFinal(choice){
+  switch(choice){
+    case 'leave': return 'eLeave';
+    case 'fire':  return 'eFire';
+    case 'device':return 'eClock';
+    case 'stay':  return 'eStay';
+    case 'suspect':return 'eLoop';
+    case 'origin':return game.bond.size >= 4 ? 'eOrigin' : 'eNight';
+    case 'ask':   return hasAll([...KEYCLUES,'F4']) ? 'eBeyond' : 'eNight';
+    case 'self':  return hasAll(KEYCLUES) ? 'eTrue' : 'eNight';
+    default:      return 'eNight';
+  }
+}
+
+/* ---------- 剧本 ---------- */
+const SCENES = {
+
+  /* ===== 序章（第一次） ===== */
+  s_intro: {
+    bg:'bg_shanmen', speaker:'旁白', time:17,
+    text:['暴雨封山。你踩着黑伞，终于站到雾隐山庄的朱漆大门前。',
+          '一封没有署名的信邀你赴约，信上只有一句——“午夜之前，别让任何人离开。”',
+          '钟声从门后传来，正是下午五点。'],
+    next:'s_zhengting'
+  },
+  s_zhengting: {
+    bg:'bg_zhengting', sprites:[{who:'苏晴',expr:'neutral',pos:'center'}], speaker:'苏晴',
+    text:['你来了。我是苏晴，一名医师，今晚这场聚会是我发起的。',
+          '她递来一方干帕，眼神干净，笑里却藏着疲惫。',
+          '“这宅子有些旧，天又要下大，别到处乱走。”'],
+    next:'s_luchen'
+  },
+  s_luchen: {
+    bg:'bg_zhengting', sprites:[{who:'陆沉',expr:'neutral',pos:'right'}], speaker:'陆沉',
+    text:['回廊尽头，一个男人借着烛光伏案写着什么，头也不抬。',
+          '“陆沉，写故事的。”他顿了顿，笔尖未停。',
+          '“劝你今晚别睡太沉。这故事里，睡着的人，再没醒过来。”'],
+    next:'s_baiwei'
+  },
+  s_baiwei: {
+    bg:'bg_zhengting', sprites:[{who:'白薇',expr:'haughty',pos:'left'}], speaker:'白薇',
+    text:['楼梯上下来一位衣着华贵的女子，鞋跟叩着木梯。',
+          '“白薇。先说好，我最讨厌别人碰我的东西。”',
+          '她经过你身边，压低声音：“有些玩笑开不得，有些过去问不得。”'],
+    next:'s_linbo'
+  },
+  s_linbo: {
+    bg:'bg_zhengting', sprites:[{who:'林伯',expr:'calm',pos:'center'}], speaker:'林伯',
+    text:['老管家林伯端来热茶，手有些抖，一言不发。',
+          '放下茶盏时，他忽然低声道：',
+          '“客人，地窖里那台老钟……今晚，怕又要响了。”'],
+    next:'s_dinner'
+  },
+  s_dinner: {
+    bg:'bg_yanting', speaker:'旁白',
+    text:['接风晚宴，四人各怀心事，只有窗外的雨越下越大。',
+          '红灯笼下，谁都没有提起那座地窖，也没有提起四十年前的旧事。'],
+    next:'s_death1'
+  },
+  s_death1: {
+    bg:'bg_kefang', cg:'cg_death', die:true, speaker:'时间',
+    text:['午夜十二点。钟声一下一下，像敲在骨头上。',
+          '你回到客房，正要睡下，整座宅子的灯火忽然熄灭。',
+          '黑暗里，有脚步声从回廊尽头，一步一步朝你的门走来。',
+          '『你死了。』——某个声音贴着耳边低语：『但今天，还会再来一次。』'],
+    next:'l2_wake'
+  },
+
+  /* ===== 循环一（第 2 次） ===== */
+  l2_wake: {
+    bg:'bg_zhengting', sprites:[{who:'你',expr:'surprise',pos:'center'}], speaker:'你', time:17, advance:0,
+    text:['你猛地睁眼，正坐在正厅的太师椅上，窗外还是下午五点的暴雨。',
+          '可你分明记得，自己已经在午夜死过一次。',
+          '——你被这宅子困在了同一天里。'],
+    next:'l2_hub'
+  },
+  l2_hub: {
+    bg:'bg_zhengting', speaker:'旁白', map:true, time:18,
+    text:['现在是傍晚六点，众人各忙各的。你要趁午夜死线之前，去查明真相。',
+          '每一次行动都会消耗时间；午夜一到，便是死劫。'],
+    choices:[
+      {text:'去书房查陆沉的手稿', clue:'F1', next:'l2_study', advance:1, ic:'📖', desc:'烧焦的旧日记'},
+      {text:'去回廊值房查停电记录', clue:'F2', next:'l2_huilang', advance:1, ic:'🕰', desc:'停在 23:58 的灯钟'},
+      {text:'去药庐查苏晴的身份', clue:'F6', next:'l2_yaolu', advance:1, ic:'🌿', desc:'被改过的名帖'},
+      {text:'去灶房找林伯', clue:'F5', next:'l2_zaofang', advance:1, ic:'🔥', desc:'一把锈钥匙'},
+      {text:'【等午夜】', next:'l2_mid', ic:'🌙', desc:'熬过这一夜', wide:true},
+    ]
+  },
+  l2_study: {
+    bg:'bg_shufang', sprites:[{who:'陆沉',expr:'gloom',pos:'right'}], collect:'F1',
+    text:['你推开书房。陆沉不在，风翻动案上一本烧焦的旧日记。',
+          '残页上勉强认出几行字：“时间是一条首尾相衔的蛇。我们在它身上爬了十二圈，有人想咬断它。”',
+          '你撕下这页。残片「日记残页」已收录。'],
+    next:'l2_hub'
+  },
+  l2_huilang: {
+    bg:'bg_huilang', collect:'F2',
+    text:['回廊尽头的值房里，那台老式灯钟停在 23:58，机身滚烫。',
+          '值守簿上记着一行：午夜前两分钟，灯被手动熄灭，整整三分钟，无人看见那三分钟里发生了什么。',
+          '残片「停电的值房记录」已收录。'],
+    next:'l2_hub'
+  },
+  l2_yaolu: {
+    bg:'bg_yaolu', sprites:[{who:'苏晴',expr:'worry',pos:'center'}], collect:'F6',
+    text:['药庐整洁得反常，像从没住过人。',
+          '你在药柜底层翻出一张旧照与一张被改过的名帖——“苏晴”两个字，分明是后来写上去的。',
+          '残片「苏晴的真名」已收录。'],
+    next:'l2_hub'
+  },
+  l2_zaofang: {
+    bg:'bg_zaofang', sprites:[{who:'林伯',expr:'worry',pos:'left'}], collect:'F5',
+    text:['灶房里，林伯正对着灶火发呆。见你进来，他像下了什么决心：',
+          '“客人，拿着。”他塞给你一把锈迹斑斑的钥匙。',
+          '“地窖那台老钟若再响，你替我……去把它停下。”残片「林伯的钥匙」已收录。'],
+    next:'l2_hub'
+  },
+  l2_mid: {
+    bg:'bg_yanting', speaker:'旁白', time:24, timed:18, timeout:'l2_sleep',
+    text:['午夜将至。饭厅里人影散尽，唯有烛火将熄。','你打算怎么熬过这一夜？'],
+    choices:[
+      {text:'【守夜，盯住午夜】', next:'l2_night', clue:'F4', ic:'👁'},
+      {text:'【回房睡觉】', next:'l2_sleep', ic:'🛏'},
+      {text:'【试图逃出山庄】', next:'l2_escape', ic:'🚪'},
+    ]
+  },
+  l2_night: {
+    bg:'bg_zhengting', cg:'cg_shadow', collect:'F4',
+    collect2:'F12',
+    text:['你抱膝坐在黑暗的正厅里，等钟声。',
+          '十二点，灯灭。一道闪电劈下，你把影子投在雕花墙上——',
+          '可那影子，却摆着不同的姿势，正一步一步，像另一个你自己，朝你逼近。'],
+    next:'d2'
+  },
+  l2_sleep: {
+    bg:'bg_kefang', speaker:'旁白',
+    text:['你回到客房，和衣躺下。','午夜钟响。灯灭。脚步声再次在门外响起……'],
+    next:'d2'
+  },
+  l2_escape: {
+    bg:'bg_shanmen', speaker:'你',
+    text:['你冒雨冲到山门，推开朱漆大门，一路奔下石阶。',
+          '可当你再抬头时，却发现自己又一次站回了正厅厅前——',
+          '连这座宅子，都逃不出这场循环。'],
+    next:'d2'
+  },
+  d2: {
+    die:true, bg:'bg_kefang', cg:'cg_death', speaker:'时间',
+    text:['『你死了。』','第二次。你终于确信：你会一遍又一遍，回到下午五点的这场暴雨里。',
+          '而每一次，那个凶手都会在午夜，准时找到你。'],
+    next:'l3_wake'
+  },
+
+  /* ===== 循环二（第 3 次） ===== */
+  l3_wake: {
+    bg:'bg_zhengting', sprites:[{who:'你',expr:'determined',pos:'center'}], speaker:'你', time:17, advance:0,
+    text:['第三次，十七点。你没有慌乱，反而异常清醒。',
+          '你记得书房的日记、值房的记录、林伯的钥匙……','也该继续往深处查了。'],
+    next:'l3_hub'
+  },
+  l3_hub: {
+    bg:'bg_zhengting', speaker:'旁白', map:true,
+    text:['这宅子还有很多你从没留意的地方：祠堂、后园的水井、白薇的绣楼，还有那间地窖……'],
+    choices:[
+      {text:'去祠堂看族谱', clue:'F9', next:'l3_citang', advance:1, ic:'🏮', desc:'缺了一角的族谱'},
+      {text:'去后园的水井', clue:'F10', next:'l3_shuijing', advance:1, ic:'🪣', desc:'井壁挂着东西'},
+      {text:'去绣楼查白薇', clue:'F3', next:'l3_xiulou', advance:1, ic:'🪡', desc:'没寄出的信'},
+      {text:'去地窖', clue:'F8', next:'l3_basement', advance:1, ic:'🗝', desc:'需要钥匙'},
+      {text:'深夜，找人聊一聊（支线）', next:'x_hub', ic:'🌧', desc:'四段心事 · 解锁秘密结局', wide:true},
+      {text:'【去赴晚宴】', next:'l3_dinner', ic:'🍶', desc:'迎接午夜', wide:true},
+    ]
+  },
+  l3_citang: {
+    bg:'bg_citang', collect:'F9',
+    text:['祠堂里烛火幽微。泛黄的族谱摊在香案上，最新一页缺了一角。',
+          '你顺着残缺的名讳摸去，触到一行烙上去的字：“循环始于沈氏 · 四十年前”。',
+          '残片「祠堂的族谱」已收录。'],
+    next:'l3_hub'
+  },
+  l3_shuijing: {
+    bg:'bg_shuijing', collect:'F10',
+    text:['后园那口古井，被芭蕉半掩。你俯身张望，井壁上挂着一样东西。',
+          '你用一旁的长钩打捞上来——是一只旧怀表，指针停在午夜前一分，表盖内侧刻着一个日期。',
+          '那日期，正是你第一次死去的夜晚。残片「井中之物」已收录。'],
+    next:'l3_hub'
+  },
+  l3_xiulou: {
+    bg:'bg_xiulou', sprites:[{who:'白薇',expr:'fear',pos:'left'}], collect:'F3',
+    text:['绣楼的妆台夹层里，你摸到一封没寄出的信。',
+          '“我知道他也在。他知道那晚的事。别让他说出去——否则，谁都活不了。”',
+          '收信人的名字被墨涂花了。残片「白薇的信」已收录。'],
+    next:'l3_hub'
+  },
+  l3_basement: {
+    bg:'bg_dijiao', cg:'cg_basement', collect_hint:'F8',
+    textFn:function(){
+      if(game.clues.has('F5')){
+        return ['你沿吱呀的木梯下到地窖。那台巨大的老钟矗立尽头，指针卡在午夜前一分。',
+                '你用林伯的钥匙打开钟后铁门，看见一整面墙写满名字，前十二个全被划掉，最后一行，写着你的名字。',
+                '残片「循环的真相」已收录。'];
+      }
+      return ['你下到地窖，那台巨大的老钟矗立尽头，指针卡在午夜前一分。',
+              '钟后铁门紧锁着。你还没有钥匙，只能先上去。'];
+    },
+    next:'l3_hub'
+  },
+  l3_dinner: {
+    bg:'bg_yanting', speaker:'旁白',
+    collect:'F11',
+    text:['这一夜，白薇喝得格外多，说着说着突然失态：',
+          '“那晚的事…不关我的事！是他逼我的！”',
+          '陆沉却只是把一叠手稿推向烛火，几近焚尽——“我写的，从来不是故事。”'],
+    next:'l3_mid'
+  },
+  l3_mid: {
+    die:true, bg:'bg_yanting', speaker:'时间', time:24,
+    text:['午夜。钟声照例响起。灯灭前，你看清陆沉手稿末尾的一行字：',
+          '“我一直在这里等你，等你也想起来——这座宅子，需要有人愿意被杀死，才能继续存在。”',
+          '然后，脚步声又一次在黑暗中响起……'],
+    next:'l4_wake'
+  },
+
+  /* ===== 循环三（第 4 次）· 真相与终局 ===== */
+  l4_wake: {
+    bg:'bg_zhengting', sprites:[{who:'你',expr:'determined',pos:'center'}], speaker:'你', time:17, advance:0,
+    text:['第四次，十七点。残片图鉴里，真相已拼出大半。',
+          '只剩最后几处：那面镜子，那间地窖，还有……午夜时分的那个“自己”。'],
+    next:'l4_hub'
+  },
+  l4_hub: {
+    bg:'bg_zhengting', speaker:'旁白', map:true,
+    text:['时间所剩不多。去最后确认你的猜想，或直接去宴厅，迎接午夜。'],
+    choices:[
+      {text:'去镜厅，看看那面镜子', clue:'F7', next:'l4_mirror', advance:1, ic:'🪞', desc:'镜中人慢半拍'},
+      {text:'再去地窖确认', clue:'F8', next:'l3_basement', advance:1, ic:'🗝', desc:'钟后的名字'},
+      {text:'去药庐问苏晴真相', next:'l4_yaolu', advance:1, ic:'🌿', desc:'四十年前的术'},
+      {text:'【去宴厅，迎接午夜】', next:'l4_end', ic:'🌙', desc:'做最后的决定', wide:true},
+    ]
+  },
+  l4_mirror: {
+    bg:'bg_jingting', cg:'cg_mirror', cgByGender:{f:'cg_mirror_f', m:'cg_mirror', ghost:'cg_mirror_ghost'}, collect:'F7',
+    text:['你站在镜厅那面雕花落地镜前。镜中人，正看着你。',
+          '你抬手，镜中人的手却慢了半拍。你后退一步，镜中人的眼睛，却眯了起来，像在笑。',
+          '残片「镜子的异样」已收录。'],
+    next:'l4_hub'
+  },
+  l4_yaolu: {
+    bg:'bg_yaolu', sprites:[{who:'苏晴',expr:'sad',pos:'center'}], speaker:'苏晴',
+    text:['“你终于还是问到了。”苏晴背对着你，声音发颤。',
+          '“四十年前，庄主想唤回逝去的人，动了禁忌。术没成，却把这座宅子变成了一个环。”',
+          '“每个死在午夜的人，都会变成下一个午夜来敲门的人。而这一任……是你。”'],
+    next:'l4_hub'
+  },
+  l4_end: {
+    bg:'bg_yanting', sprites:[{who:'苏晴',expr:'worry',pos:'left'},{who:'陆沉',expr:'neutral',pos:'right'}], speaker:'旁白', time:24,
+    timed:30, timeout:'eNight',
+    text:['午夜。宴厅的钟开始敲响。',
+          '苏晴、陆沉、白薇、林伯，都站在你面前，神情看不真切。',
+          '你终于明白——真正要来杀你的那个人，就在你面前，也在这面镜子里。','这一夜之后，循环是终止，还是永无止境？'],
+    choices:[
+      {text:'把四个人的名字，一个一个叫出来', end:'origin', ifBond:4, chip:true},
+      {text:'指认陆沉——那个总在写"死亡"的作家', end:'suspect'},
+      {text:'指认白薇——那个藏着秘密信的大小姐', end:'suspect'},
+      {text:'指认苏晴——那个连名字都是假的女人', end:'suspect'},
+      {text:'指向镜子里那个"你自己"', end:'self'},
+      {text:'对镜中人问一句："为什么？"', end:'ask', ifClue:'F7'},
+      {text:'下地窖，砸碎那台困住时间的钟', end:'device', ifClue:'F5'},
+      {text:'烧掉这座宅子，与它同归于尽', end:'fire'},
+      {text:'留在循环里，陪它', end:'stay', ifClue:'F7'},
+      {text:'……转身，走进暴风雨，离开', end:'leave', chip:true},
+    ]
+  },
+
+  /* ===== 支线：深夜谈心（解锁「归还」结局） ===== */
+  x_hub: {
+    bg:'bg_zhengting', speaker:'旁白',
+    text:['夜深了，宅子里还有几个人醒着。','有些话，只有在这样的雨夜，才说得出口。'],
+    choices:[
+      {text:'去灶房，陪林伯守着那炉火', next:'x_linbo', ic:'🔥'},
+      {text:'去药庐，看苏晴配药', next:'x_suqing', ic:'🌿'},
+      {text:'去绣楼，听白薇说从前', next:'x_baiwei', ic:'🪡'},
+      {text:'去书房，问陆沉在写什么', next:'x_luchen', ic:'✒️'},
+      {text:'【回正厅】', next:'l3_hub', ic:'↩'}
+    ]
+  },
+  x_linbo: {
+    bond:'林伯', bg:'bg_zaofang', sprites:[{who:'林伯',expr:'calm',pos:'center'}], speaker:'林伯',
+    text:['灶火将熄。林伯往炉里添了一块柴，火光把他的皱纹照得很深。',
+          '“四十年前，我也是在这样的雨天，给庄主端茶。”',
+          '“那晚之后，我每天都要把这座宅子擦一遍。擦到第三十年，我忽然想不起来，自己到底在等谁回来。”',
+          '他把茶推到你面前：“客人，你要是能出去，替我去看看山下的桃花。听说，早开了。”'],
+    next:'x_hub'
+  },
+  x_suqing: {
+    bond:'苏晴', bg:'bg_yaolu', sprites:[{who:'苏晴',expr:'sad',pos:'center'}], speaker:'苏晴',
+    text:['苏晴在灯下碾药，动作很慢，像在拖延什么。',
+          '“我的名字不叫苏晴。苏晴是那年死在井里的丫头，我借了她的名字，才敢在这宅子里走动。”',
+          '“医师救不了自己——这话你信吗？”她笑了一下，眼睛却红了。',
+          '“你要是能活着出去，别学我。别借别人的名字活。”'],
+    next:'x_hub'
+  },
+  x_baiwei: {
+    bond:'白薇', bg:'bg_xiulou', sprites:[{who:'白薇',expr:'sweet',pos:'left'}], speaker:'白薇',
+    text:['白薇的妆台上，摆着一支没点的红烛。',
+          '“我爹把我许给一个死人的牌位，说这样家业就稳了。”',
+          '“那封信，我写了三十七遍。每一遍都不敢寄——因为我知道，收信的人就在这座宅子里，看着我。”',
+          '她忽然抓住你的手：“你说，我要是把那封信烧了，是不是就没人知道我怕过？”'],
+    next:'x_hub'
+  },
+  x_luchen: {
+    bond:'陆沉', bg:'bg_shufang', sprites:[{who:'陆沉',expr:'neutral',pos:'right'}], speaker:'陆沉',
+    text:['陆沉还在写。纸上密密麻麻，全是同一个人的名字。',
+          '“我写的不是故事，是遗嘱。”他放下笔，“四十年前，我是第一个死在午夜的人。后来我发现，只要还有人死，我就能一直写下去。”',
+          '“你猜，我写过多少遍你的结局？”他抬起头，“十二遍。每一遍，我都希望你赢。”'],
+    next:'x_hub'
+  },
+
+  /* ===== 结局 ===== */
+  eTrue: { cg:'cg_end_truth', cgByGender:{f:'cg_end_truth_f', m:'cg_end_truth', ghost:'cg_end_truth_ghost'}, ending:{ cls:'end-eTrue', badge:'真相结局', title:'破晓',
+    lines:'你缓缓抬手，指向那面镜子。\n镜中人先是一愣，随即笑了——那笑意里有十二个轮回的疲惫。\n“你终于看见我了。”它说，“杀你的，从头到尾，都是困在这里、已经疯掉的另一个你。”\n你没有恐惧，也没有拔刀，只是平静地望着它：“这一次，我们一起出去。”\n钟声停了，暴雨停了。天边，第一次泛起了光。',
+    stat:'你打破了循环——不是靠抓住凶手，而是靠放过了自己。' } },
+  eClock: { cg:'cg_end_clock', ending:{ cls:'end-eClock', badge:'好结局', title:'砸钟逃出',
+    lines:'你冲进地窖，举起那把锈钥匙，一下、一下，砸向老钟的表盘。\n玻璃飞溅，指针停在午夜前一分，那台机器终于陷入死寂。\n你不知道真相的全貌，不知道凶手为何而来——\n但你知道，这一次，你不会再回到下午五点了。你推开山门，走进蒙蒙晨雾里。',
+    stat:'你停止了时间，代价是把一些答案永远留在了身后。' } },
+  eLoop: { cg:'cg_end_loop', ending:{ cls:'end-eLoop', badge:'普通结局', title:'无解循环',
+    lines:'你大声喊出那个名字，指认了凶手。\n所有人看向你，神情似是怜悯，又似嘲讽。\n钟声照旧敲响。灯灭了。脚步声再次从回廊尽头传来。\n——你又错了。真正的凶手，从来不在他们之中。',
+    stat:'循环不会结束，而你会成为这里，下一个被划掉的名字。' } },
+  eNight: { cg:'cg_end_night', ending:{ cls:'end-eNight', badge:'坏结局', title:'永夜',
+    lines:'你放弃了，或终究没能看清真相。\n你不再挣扎，不再调查，只是任由钟声一遍遍敲响，任由自己在每一个午夜死去。\n渐渐地，你记不清自己的名字，记不清来时的路。',
+    stat:'困住你的不是时间，是你终于不再想起要离开。' } },
+  eFire: { cg:'cg_end_fire', ending:{ cls:'end-eFire', badge:'焚庄结局', title:'同归于尽',
+    lines:'你点燃了这座浸透雨水的旧宅。\n火焰与暴雨扭打在一起，红灯笼一支支爆裂，钟声被噼啪声吞没。\n你站在火里，终于感到一种决绝的平静——宁愿同归于尽，也不愿再被这循环玩弄。',
+    stat:'火光冲天，而雾隐山庄，从此再不会有午夜。' } },
+  eLeave: { cg:'cg_end_leave', ending:{ cls:'end-eLeave', badge:'隐藏结局', title:'出山',
+    lines:'你没有选择任何人，也没有去砸那台钟。\n你只是转身，走进滂沱的暴雨，朝山下走去。\n奇怪的是，午夜过去了，你没有死。\n你一直走，走到天光微亮，回头时，雾隐山庄已消失在白雾里，仿佛从未来过。',
+    stat:'原来离开，从来不需要破解循环——只需要不再回头。' } },
+  eBeyond: { cg:'cg_end_beyond', cgByGender:{f:'cg_end_beyond', m:'cg_end_beyond_m', ghost:'cg_end_beyond_ghost'}, ending:{ cls:'end-eBeyond', badge:'隐藏结局', title:'轮回之外',
+    lines:'你没有恐慌，只是隔着镜面，轻声问了一句：“为什么？”\n镜中人怔住了。良久，它说：“因为我不想一个人。”\n四十年前那场禁忌术，让被困的人永远需要一个同伴，于是每一个死在午夜的人，都成了下一个“守门人”。\n你把那双苍白的手贴进镜面，与它十指相扣。裂隙，自镜心裂开。\n清晨的光，第一次照进这座宅子。',
+    stat:'最圆满的破局，始于一句没有被恐惧打断的追问。' } },
+  eStay: { cg:'cg_end_stay', cgByGender:{f:'cg_end_stay', m:'cg_end_stay_m', ghost:'cg_end_stay_ghost'}, ending:{ cls:'end-eStay', badge:'结局', title:'留下来',
+    lines:'你放弃了离开，选择留在循环里。\n从此，每个下午五点，镜中人不再孤单——有你在正厅，陪它看那场永不停歇的雨。\n这或许不算破局，却也是一场心甘情愿的停留。',
+    stat:'孤独才是这座宅子真正的凶手，而你，不愿再让它孤单。' } },
+  eOrigin: { bg:'bg_citang', cg:'cg_end_origin', ending:{ cls:'end-eOrigin', badge:'真结局', title:'归还',
+    lines:'你没有指向镜子，也没有砸钟。\n你只是把四个人的名字，一个一个，叫了出来。\n林伯想起自己不是管家，是四十年前那个守着钟的人；苏晴想起自己的本名；白薇想起那封信究竟写给谁；陆沉想起他写的从来不是故事，是遗嘱。\n名字一旦被叫出口，就不再属于这座宅子。\n钟声停在午夜前一分——然后，倒着走了。\n雨停了。你们五个人，一起走出山门。',
+    stat:'你没能救活任何人，但你把他们变回了人。' } }
+};
+
+/* ---------- 渲染 ---------- */
+function escapeHtml(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function v(el, html){ el.innerHTML = html; }
+
+/* 舞台：背景 / CG / 立绘 */
+function tryImg(img, bases, exts, onFail){
+  if(typeof bases === 'string') bases = [bases];
+  const tries = [];
+  bases.forEach(function(b){ exts.forEach(function(e){ tries.push(b + '.' + e); }); });
+  let i = 0;
+  function next(){
+    if(i >= tries.length){ img.classList.remove('on'); img.style.display = 'none'; if(onFail) onFail(); return; }
+    img.onerror = next;
+    img.onload = function(){ img.classList.add('on'); };
+    img.style.display = '';
+    img.src = '' + tries[i++];
+  }
+  next();
+}
+function chosenCg(s){
+  if(s.cgByGender && s.cgByGender[game.gender]) return s.cgByGender[game.gender];
+  return s.cg || '';
+}
+function renderStage(s){
+  const stage = document.createElement('div'); stage.id = 'stage';
+  const bgImg = document.createElement('img'); bgImg.className = 'bg';
+  const cgImg = document.createElement('img'); cgImg.className = 'cg';
+  const chars = document.createElement('div'); chars.id = 'chars';
+  stage.appendChild(bgImg); stage.appendChild(cgImg); stage.appendChild(chars);
+
+  if(s.bg){ tryImg(bgImg, [s.bg], ['jpg','png','webp']); }
+  const cgName = chosenCg(s);
+  if(cgName){
+    bgImg.style.display='none';
+    const cgBases = [cgName];
+    if(s.cg && s.cg !== cgName) cgBases.push(s.cg);
+    tryImg(cgImg, cgBases, ['jpg','png','webp'], function(){ if(s.bg) tryImg(bgImg, [s.bg], ['jpg','png','webp']); });
+  }
+
+  (s.sprites || []).forEach((sp)=>{
+    const fig = document.createElement('div');
+    fig.className = 'char ' + (sp.pos || 'center');
+    const em = document.createElement('span'); em.className='emoji'; em.textContent = avatar(sp.who);
+    const im = document.createElement('img');
+    const f = spriteFile(sp.who, sp.expr);
+    if(f){
+      em.style.display = 'none';            // 有立绘时 emoji 只作兜底，不压在人物脸上
+      tryImg(im, [f], ['png','webp'], function(){ em.style.display = ''; });
+    }
+    fig.appendChild(em); fig.appendChild(im);
+    chars.appendChild(fig);
+  });
+  return stage;
+}
+
+function render(s){
+  const gameEl = document.createElement('div'); gameEl.id = 'game';
+  const stage = renderStage(s);
+  gameEl.appendChild(stage);
+
+  const overlay = document.createElement('div'); overlay.id = 'overlay';
+  const sp = document.createElement('div'); sp.id = 'speaker';
+  const msg = document.createElement('div'); msg.id = 'msg';
+  const skipHint = document.createElement('div'); skipHint.id = 'skipHint';
+  skipHint.textContent = '点击跳过 ▸';
+  overlay.appendChild(sp); overlay.appendChild(msg); overlay.appendChild(skipHint);
+  stage.appendChild(overlay);
+
+  const acts = document.createElement('div'); acts.id = 'choices';
+  gameEl.appendChild(acts);
+
+  app.innerHTML = '';
+  app.appendChild(gameEl);
+  app.appendChild(renderFoot());
+
+  return { sp: sp, msg: msg, acts: acts, skipHint: skipHint, stage: stage, overlay: overlay };
+}
+function renderFoot(){
+  const f = document.createElement('div'); f.className='foot';
+  f.textContent = '纯静态 · 无后端 · 离线可玩 · 图片缺失时自动占位 ｜ Monster AI+X 跨专业 AI 应用大赛';
+  return f;
+}
+
+let textToken = 0, textTimers = [], skipFn = null;
+function stopTextTimers(){ textTimers.forEach(t=>clearTimeout(t)); textTimers = []; }
+function animateText(s, el, done){
+  stopTextTimers();
+  const token = ++textToken;
+  const lines = (s._txt || s.text || []);
+  el.msg.innerHTML = '';
+  el.skipHint.style.display = lines.length ? '' : 'none';
+  el.overlay.style.display = lines.length ? '' : 'none';
+  let i = 0, finished = false;
+  function finish(){
+    if(finished || token !== textToken) return;
+    finished = true;
+    stopTextTimers();
+    el.skipHint.style.display = 'none';
+    skipFn = null;
+    done && done();
+  }
+  skipFn = function(){
+    if(token !== textToken || finished) return;
+    stopTextTimers();
+    while(i < lines.length){
+      const d = document.createElement('div'); d.className = 'line instant'; d.textContent = lines[i++];
+      el.msg.appendChild(d);
+    }
+    finish();
+  };
+  if(!lines.length){ finish(); return; }
+  const step = ()=>{
+    if(token !== textToken || finished) return;
+    const d = document.createElement('div'); d.className = 'line'; d.textContent = lines[i++];
+    el.msg.appendChild(d);
+    if(i >= lines.length){ textTimers.push(setTimeout(finish, Math.round(speedMs() * 0.8))); }
+    else { textTimers.push(setTimeout(step, speedMs())); }
+  };
+  step();
+}
+
+function choiceVisible(c){
+  if(c.ifClue && !game.clues.has(c.ifClue)) return false;
+  return true;
+}
+function choiceLocked(c){
+  if(c.ifBond && game.bond.size < c.ifBond) return '需听完四个人的心事';
+  return '';
+}
+
+let timerTimer = null;
+function stopTimer(){ if(timerTimer){ clearInterval(timerTimer); timerTimer = null; } }
+
+function pickChoice(c){
+  if(choiceLocked(c)){ toast('……你还不够了解他们'); return; }
+  SFX.click();
+  if(c.end){
+    if(c.end === 'self' && hasAll(KEYCLUES)){ showTruthBoard(); return; }
+    go(resolveFinal(c.end));
+    return;
+  }
+  go(c.next, c.advance || 0);
+}
+
+function renderChoiceList(s, choices, box){
+  choices.forEach(function(c){
+    const lock = choiceLocked(c);
+    const b = document.createElement('button');
+    b.className = 'btn' + (c.chip ? ' chip' : '') + (lock ? ' lock' : '');
+    const seen = (c.clue && game.clues.has(c.clue));
+    b.innerHTML = '<span class="idx">▶</span>' + escapeHtml(c.text) +
+      (seen ? '<span style="color:var(--green);font-size:12px;font-family:consolas,monospace;margin-left:8px"> ✓已查看</span>' : '') +
+      (lock ? '<span style="display:block;color:#6b7a8c;font-size:11px;font-family:consolas,monospace;margin-top:2px">🔒 ' + lock + '</span>' : '');
+    if(seen) b.classList.add('seen');
+    b.onclick = function(){ pickChoice(c); };
+    box.appendChild(b);
+  });
+}
+
+function renderMap(s, choices, box){
+  const head = document.createElement('div');
+  head.className = 'map-head';
+  head.innerHTML = '<span>◈ 雾隐山庄 · 行动</span><span>距午夜 ' + Math.max(0, 24 - game.hour) + ' 小时</span>';
+  box.appendChild(head);
+  const grid = document.createElement('div'); grid.className = 'map-grid';
+  choices.forEach(function(c){
+    const lock = choiceLocked(c);
+    const b = document.createElement('button');
+    b.className = 'map-card' + (c.wide ? ' wide' : '') +
+      (c.clue && game.clues.has(c.clue) ? ' done' : '') + (lock ? ' done' : '');
+    let meta = '';
+    if(c.desc) meta += escapeHtml(c.desc);
+    if(c.advance) meta += (meta ? ' · ' : '') + '耗时 ' + c.advance + 'h';
+    if(lock) meta += (meta ? ' · ' : '') + '🔒 ' + lock;
+    b.innerHTML = '<span class="ic">' + (c.ic || '▸') + '</span>' +
+      '<span class="nm">' + escapeHtml(c.text) + '</span>' +
+      (meta ? '<span class="cost">' + meta + '</span>' : '');
+    b.onclick = function(){ pickChoice(c); };
+    grid.appendChild(b);
+  });
+  box.appendChild(grid);
+}
+
+function startTimer(s, box){
+  const wrap = document.createElement('div'); wrap.id = 'timerWrap';
+  wrap.innerHTML = '<div class="lbl">◷ 钟声正在逼近 —— 剩余 <b id="timerSec">' + s.timed + '</b> 秒</div>' +
+                   '<div class="bar"><i id="timerFill"></i></div>';
+  box.appendChild(wrap);
+  let left = s.timed;
+  const fill = wrap.querySelector('#timerFill');
+  const sec = wrap.querySelector('#timerSec');
+  stopTimer();
+  timerTimer = setInterval(function(){
+    left -= 1;
+    if(sec) sec.textContent = Math.max(0, left);
+    if(fill) fill.style.width = Math.max(0, left / s.timed * 100) + '%';
+    if(left <= 5 && left > 0) SFX.heartbeat();
+    if(left <= 0){
+      stopTimer();
+      toast('你没能做出选择……');
+      go(s.timeout || 'eNight');
+    }
+  }, 1000);
+}
+
+function buildActions(s, el){
+  const box = el.acts; box.innerHTML = '';
+  stopTimer();
+
+  if(s.ending){
+    const e = s.ending;
+    v(box, '<div class="ending ' + e.cls + '">' +
+      '<span class="badge">' + e.badge + '</span>' +
+      '<h2>' + e.title + '</h2>' +
+      '<div class="lines">' + escapeHtml(e.lines) + '</div>' +
+      '<div class="statline">' + escapeHtml(e.stat) + ' ｜ 第 ' + game.loop + ' 次循环 · 残片 ' + game.clues.size + '/12 · 支线 ' + game.bond.size + '/4</div>' +
+      '<button class="btn primary" onclick="shareCard()">🖼 生成长图，发群里攒赞</button>' +
+      '<button class="btn" style="margin-top:8px" onclick="restart()">↻ 再来一次</button>' +
+      '<button class="btn" style="margin-top:8px" onclick="showTitle()">↩ 回到菜单</button>' +
+      '</div>');
+    recordEnding(curId);
+    return;
+  }
+
+  const choices = (s.choices || []).filter(choiceVisible);
+  if(choices.length){
+    if(s.map) renderMap(s, choices, box);
+    else renderChoiceList(s, choices, box);
+    if(s.timed) startTimer(s, box);
+    return;
+  }
+
+  if(s.next){
+    const b = document.createElement('button');
+    b.className = 'btn primary';
+    b.textContent = '▸ 继续';
+    b.onclick = function(){ SFX.click(); go(s.next, 0); };
+    box.appendChild(b);
+  }
+}
+
+/* ---------- 场景切换 ---------- */
+function addBond(who){
+  if(!who || game.bond.has(who)) return;
+  game.bond.add(who);
+  toast('🌧 你听见了' + who + '的心事（' + game.bond.size + '/4）');
+  if(game.bond.size >= 4) unlockAchv('a_bond');
+}
+
+function go(id, advance, opts){
+  opts = opts || {};
+  if(id === 'title'){ showTitle(); return; }
+  const s = SCENES[id];
+  if(!s) return;
+  stopTimer();
+  curId = id;
+
+  if(typeof s.textFn === 'function'){ s._txt = s.textFn(); }
+
+  // 场景自带时间点是确定值，读档也按它走；只有「行动耗时」才用存档里的 hour
+  if(s.time) game.hour = s.time;
+
+  if(!opts.silent){
+    if(s.die){ game.loop++; if(game.loop >= 2) unlockAchv('a_death'); }
+    if(advance && !s.time) game.hour = Math.min(24, game.hour + advance);
+    if(s.collect) addClue(s.collect);
+    if(s.collect_hint && game.clues.has('F5')) addClue(s.collect_hint);
+    if(s.collect2) addClue(s.collect2);
+    if(s.bond) addBond(s.bond);
+  }
+
+  const cgName = s.ending ? s.cg : chosenCg(s);
+  if(cgName) markCG(cgName);
+
+  if(!opts.silent){
+    if(s.die) SFX.death();
+    else if(s.timed){ SFX.bell(); SFX.heartbeat(); }
+    else if(s.time === 24) SFX.bell();
+    else SFX.whoosh();
+  }
+
+  const lines = s._txt || s.text || [];
+  if(lines.length){
+    backlog.push({ who: s.speaker || '旁白', lines: lines.slice() });
+    while(backlog.length > BL_MAX) backlog.shift();
+  }
+
+  const el = render(s);
+  el.sp.textContent = s.speaker || '旁白';
+  el.sp.className = 'sp-' + (s.speaker || '旁白');
+  el.stage.onclick = function(){ if(skipFn) skipFn(); };
+  animateText(s, el, function(){ buildActions(s, el); });
+  refreshHUD();
+  document.body.classList.toggle('night', game.hour >= 22);
+  document.body.classList.remove('title');
+  autoSave();
+  if(!opts.silent) window.scrollTo({top:0, behavior:'smooth'});
+}
+
+function restart(){
+  game.loop = 1; game.hour = 17; game.clues = new Set(); game.bond = new Set();
+  backlog = []; curId = null;
+  refreshHUD(); showTitle();
+}
+
+/* ---------- 图鉴（残片 / 结局 / CG / 成就） ---------- */
+function openModal(title, bodyHtml){
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalBody').innerHTML = bodyHtml;
+  modal.classList.add('show');
+}
+function closeModal(){ modal.classList.remove('show'); }
+function showClueBook(){
+  let h = '';
+  Object.keys(CLUES).forEach(k=>{
+    const have = game.clues.has(k);
+    h += '<div class="item' + (have?'':' lock') + '"><span>' + (have?'🔓':'🔒') + ' ' + k + ' · ' + CLUES[k] + '</span>' + (have?'<span style="color:var(--green)">已收集</span>':'' ) + '</div>';
+  });
+  h += '<div class="item" style="border:none;color:var(--slate);font-size:12px;font-family:consolas,monospace">支线交心 ' + game.bond.size + '/4 ' +
+       (game.bond.size ? '（' + Array.from(game.bond).join('、') + '）' : '（去「深夜，找人聊一聊」）') + '</div>';
+  openModal('记忆残片图鉴（共 12）', h);
+}
+function showEndingBook(){
+  const got = (function(){ try{ return JSON.parse(localStorage.getItem('dh_endings') || '{}'); }catch(e){ return {}; } })();
+  const keys = Object.keys(ENDINGS);
+  let n = 0, h = '';
+  keys.forEach(function(k){
+    const have = !!got[k];
+    if(have) n++;
+    h += '<div class="item' + (have?'':' lock') + '"><span>' + (have?'🔓':'🔒') + ' ' + ENDINGS[k] + '</span></div>';
+  });
+  h += '<div class="item" style="border:none;color:var(--slate);font-size:12px;font-family:consolas,monospace">已达成 ' + n + ' / ' + keys.length + '</div>';
+  openModal('结局图鉴（共 ' + keys.length + '）', h);
+}
+function showCGBook(){
+  const got = gotCG();
+  let h = '<div class="cg-grid">';
+  CG_LIST.forEach(function(c){
+    const have = !!got[c.n];
+    h += '<div class="cg-cell" onclick="openCG(\'' + c.n + '\')">' +
+         (have ? '<img src="' + c.n + '.jpg" onerror="this.style.display=\'none\'" alt="">' : '🔒') +
+         '<span class="cap">' + (have ? c.t : '未解锁') + '</span></div>';
+  });
+  h += '</div><div style="margin-top:12px;color:var(--slate);font-size:12px;font-family:consolas,monospace">共 ' +
+       Object.keys(got).length + ' / ' + CG_LIST.length + ' 张</div>';
+  openModal('CG 图鉴', h);
+}
+function openCG(n){
+  const c = CG_LIST.filter(function(x){ return x.n === n; })[0];
+  if(!c || !gotCG()[n]) return;
+  openModal(c.t, '<div style="text-align:center"><img src="' + n + '.jpg" style="width:100%;border-radius:8px;border:1px solid var(--line)" onerror="this.style.display=\'none\'" alt=""></div>');
+}
+function showAchievements(){
+  const g = gotAchv();
+  let h = '';
+  Object.keys(ACHV).forEach(function(k){
+    const have = !!g[k];
+    h += '<div class="achv' + (have?'':' lock') + '"><span>' + (have?'🏆':'🔒') + '</span><span>' + ACHV[k] + '</span></div>';
+  });
+  openModal('成就（' + Object.keys(g).length + '/' + Object.keys(ACHV).length + '）', h);
+}
+function showBacklog(){
+  let h = '';
+  const arr = backlog.slice(-60).reverse();
+  arr.forEach(function(b){
+    h += '<div class="bl-item"><span class="who">' + escapeHtml(b.who) + '</span>' +
+         b.lines.map(function(t){ return escapeHtml(t); }).join('<br>') + '</div>';
+  });
+  if(!h) h = '<div style="color:var(--slate)">还没有对话记录。</div>';
+  openModal('对话回顾（最近 60 段）', h);
+}
+function recordEnding(id){
+  const got = (function(){ try{ return JSON.parse(localStorage.getItem('dh_endings') || '{}'); }catch(e){ return {}; } })();
+  got[id] = true;
+  try{ localStorage.setItem('dh_endings', JSON.stringify(got)); }catch(e){}
+  if(SCENES[id] && SCENES[id].cg) markCG(SCENES[id].cg);
+  unlockAchv('a_end');
+  if(id === 'eTrue') unlockAchv('a_true');
+  if(id === 'eOrigin') unlockAchv('a_origin');
+  if(Object.keys(got).length >= Object.keys(ENDINGS).length) unlockAchv('a_allend');
+}
+
+/* ---------- 主菜单 / 开始 ---------- */
+function menuRowHtml(key, title, sub, fn, dis){
+  return '<button class="menu-item' + (dis ? ' dis' : '') + '"' +
+    (dis ? ' disabled' : ' onclick="' + fn + '"') + '>' +
+    '<span class="k">' + key + '</span><span class="t">' + title +
+    (sub ? '<small>' + sub + '</small>' : '') + '</span></button>';
+}
+function showTitle(){
+  closeModal();
+  stopTimer();
+  document.body.classList.add('title');
+  game.loop = 1; game.hour = 17; game.clues = new Set(); game.bond = new Set();
+  backlog = []; curId = null;
+  const autoD = readSave(0);
+  const ends = (function(){ try{ return Object.keys(JSON.parse(localStorage.getItem('dh_endings') || '{}')).length; }catch(e){ return 0; } })();
+  const cgN = Object.keys(gotCG()).length;
+  app.innerHTML =
+    '<div id="menu-screen">' +
+      '<div class="hero"><img src="cg_title.jpg" onerror="this.style.display=\'none\'" alt="">' +
+        '<div class="veil"></div>' +
+        '<div class="ttl"><h1>死亡回溯：24:00</h1>' +
+        '<div class="en">DEATH LOOP : 24:00</div>' +
+        '<div class="tag">国风悬疑 · 12 残片 · 9 结局 · 纯静态网页</div></div>' +
+      '</div>' +
+      '<div class="menu-list">' +
+        menuRowHtml('▶', '开始新游戏', '选身份，走进雾隐镇', 'showNewGame()', false) +
+        menuRowHtml('⏵', '继续游戏', autoD ? ('第 ' + (autoD.loop || 1) + ' 次循环 · ' + timeStr(autoD.ts)) : '暂无自动存档', 'continueGame()', !autoD) +
+        menuRowHtml('📂', '读取存档', '3 个手动档位', 'showSavePanel(\'load\')', false) +
+        menuRowHtml('🏁', '结局图鉴', ends + ' / ' + Object.keys(ENDINGS).length, 'showEndingBook()', false) +
+        menuRowHtml('🖼', 'CG 图鉴', cgN + ' / ' + CG_LIST.length, 'showCGBook()', false) +
+        menuRowHtml('⚙', '设置', '文字速度 · 音效 · 字号', 'showSettings()', false) +
+      '</div>' +
+      '<div class="menu-foot">Monster AI+X 跨专业 AI 应用大赛 ｜ 选题① AI 文字冒险</div>' +
+    '</div>';
+  refreshHUD();
+}
+function showNewGame(){
+  document.body.classList.add('title');
+  app.innerHTML =
+    '<div id="title-screen">' +
+    '  <h1>新的循环</h1>' +
+    '  <div class="sub">这一次，你会死在午夜之前</div>' +
+    '  <div class="tail">每次死亡回到 17:00，记忆保留</div>' +
+    '  <div class="start-card">' +
+    '    <label>① 你的身份（选择立绘）：</label>' +
+    '    <div><span class="gbtn" id="g_f" onclick="pickGender(\'f\')">👩 女子</span>' +
+    '         <span class="gbtn" id="g_m" onclick="pickGender(\'m\')">👨 男子</span>' +
+    '         <span class="gbtn" id="g_ghost" onclick="pickGender(\'ghost\')">👤 不露脸</span></div>' +
+    '    <label>② 你的名字（默认「你」）：</label>' +
+    '    <input id="nameInput" maxlength="8" placeholder="你的名字" />' +
+    '    <button class="btn primary" style="margin-top:16px" onclick="beginGame()">▶ 进入雾隐镇</button>' +
+    '    <button class="btn" style="margin-top:8px" onclick="showTitle()">↩ 返回菜单</button>' +
+    '  </div></div>';
+  pickGender(game.gender);
+  const ni = document.getElementById('nameInput'); if(ni) ni.value = '';
+  refreshHUD();
+}
+function pickGender(g){
+  game.gender = g;
+  ['f','m','ghost'].forEach(k=>{
+    const b = document.getElementById('g_' + k);
+    if(b) b.className = 'gbtn' + (k === g ? ' on' : '');
+  });
+}
+function beginGame(){
+  const ni = document.getElementById('nameInput');
+  if(ni && ni.value.trim()) game.name = ni.value.trim(); else game.name = '你';
+  SFX.unlock();
+  go('s_intro', 0);
+}
+function continueGame(){
+  if(!readSave(0)){ toast('还没有自动存档'); return; }
+  SFX.unlock();
+  loadSlot(0);
+}
+
+/* ---------- 菜单 / 设置 / 存档面板 ---------- */
+function showMenu(){
+  const autoD = readSave(0);
+  let h = '<div class="menu-list" style="margin-top:0">';
+  h += menuRowHtml('▶', '继续游戏', autoD ? ('第 ' + (autoD.loop || 1) + ' 次循环 · ' + timeStr(autoD.ts)) : '暂无自动存档', 'continueGame()', !autoD);
+  h += menuRowHtml('💾', '保存进度', '3 个手动档位', 'showSavePanel(\'save\')', false);
+  h += menuRowHtml('📂', '读取进度', '', 'showSavePanel(\'load\')', false);
+  h += menuRowHtml('🧩', '残片图鉴', game.clues.size + ' / 12', 'showClueBook()', false);
+  h += menuRowHtml('🏁', '结局图鉴', '', 'showEndingBook()', false);
+  h += menuRowHtml('🖼', 'CG 图鉴', Object.keys(gotCG()).length + ' / ' + CG_LIST.length, 'showCGBook()', false);
+  h += menuRowHtml('📜', '对话回顾', '', 'showBacklog()', false);
+  h += menuRowHtml('🏆', '成就', '', 'showAchievements()', false);
+  h += menuRowHtml('⚙', '设置', '', 'showSettings()', false);
+  h += menuRowHtml('↩', '回到主菜单', '', 'showTitle()', false);
+  h += '</div>';
+  openModal('菜单', h);
+}
+function setOpt(k, v){
+  if(v === 'true') v = true; else if(v === 'false') v = false;
+  settings[k] = v;
+  saveSettings();
+  showSettings();
+}
+function showSettings(){
+  const seg = function(k, opts){
+    return '<span class="seg">' + opts.map(function(o){
+      return '<span class="' + (settings[k] === o[0] ? 'on' : '') + '" onclick="setOpt(\'' + k + '\',\'' + o[0] + '\')">' + o[1] + '</span>';
+    }).join('') + '</span>';
+  };
+  let h = '';
+  h += '<div class="set-row"><span>文字速度</span>' + seg('speed', [['slow','慢'],['normal','正常'],['fast','快']]) + '</div>';
+  h += '<div class="set-row"><span>音效 / 钟声</span>' + seg('sfx', [['true','开'],['false','关']]) + '</div>';
+  h += '<div class="set-row"><span>雨声底噪</span>' + seg('rain', [['true','开'],['false','关']]) + '</div>';
+  h += '<div class="set-row"><span>字号</span>' + seg('font', [['small','小'],['normal','标准'],['large','大']]) + '</div>';
+  h += '<div style="margin-top:12px;color:var(--slate);font-size:11.5px;font-family:consolas,monospace;line-height:1.8">' +
+       '快捷键：空格/回车＝继续　Esc＝菜单　Tab＝残片图鉴' +
+       '<br>音频为浏览器实时合成，不需要下载音频文件。</div>';
+  openModal('设置', h);
+}
+function saveRowHtml(slot, d, mode, name){
+  const title = name || ('存档 ' + slot);
+  if(!d){
+    return '<div class="save-row empty"><div class="meta"><b>' + title + '</b><div class="d">空档位</div></div>' +
+      (mode === 'save' ? '<div class="act"><button onclick="doSave(' + slot + ')">存入</button></div>' : '') + '</div>';
+  }
+  const cl = (d.clues || []).length;
+  return '<div class="save-row"><div class="meta"><b>' + title + '</b>' +
+    '<div class="d">第 ' + (d.loop || 1) + ' 次循环 · 残片 ' + cl + '/12 · ' + (d.hour || 17) + ':00</div>' +
+    '<div class="t">' + timeStr(d.ts) + '</div></div>' +
+    '<div class="act">' +
+      (mode === 'save'
+        ? '<button onclick="doSave(' + slot + ')">覆盖</button>'
+        : '<button onclick="loadSlot(' + slot + ')">读取</button>') +
+      (slot ? '<button onclick="delSave(' + slot + ')">删</button>' : '') +
+    '</div></div>';
+}
+function showSavePanel(mode){
+  let h = '';
+  if(mode === 'load') h += saveRowHtml(0, readSave(0), 'load', '自动存档');
+  [1,2,3].forEach(function(i){ h += saveRowHtml(i, readSave(i), mode); });
+  h += '<div style="margin-top:8px;color:var(--slate);font-size:11.5px;font-family:consolas,monospace;line-height:1.7">' +
+       '自动存档在每次场景切换时覆盖；手动档存在本机浏览器里，换设备不会同步。</div>';
+  openModal(mode === 'save' ? '保存进度' : '读取进度', h);
+}
+function doSave(slot){
+  if(!curId){ toast('还没开始游戏'); return; }
+  writeSave(slot, snapshot());
+  SFX.click();
+  toast('已保存到档位 ' + slot);
+  showSavePanel('save');
+}
+function delSave(slot){ dropSave(slot); showSavePanel('load'); }
+
+/* ---------- 真相板（终局关卡） ---------- */
+const TB_SLOTS = [
+  { k:'F7',  q:'谁在午夜，隔着一面镜子看着你？' },
+  { k:'F9',  q:'这座宅子的循环，记在哪一本族谱上？' },
+  { k:'F8',  q:'四十年前那场术，把时间变成了什么？' },
+  { k:'F10', q:'最早死去的那个人，把时间停在了哪里？' }
+];
+let tbAns = [null, null, null, null];
+let tbSel = null;
+let tbFails = 0;
+function showTruthBoard(){
+  tbAns = [null, null, null, null]; tbSel = null; tbFails = 0;
+  tbDraw();
+}
+function tbDraw(){
+  stopTimer();
+  const poolKeys = Object.keys(CLUES).filter(function(k){ return game.clues.has(k); });
+  let slots = '';
+  TB_SLOTS.forEach(function(s, i){
+    const a = tbAns[i];
+    slots += '<div class="tb-slot' + (a ? ' filled' : '') + '" onclick="tbPlace(' + i + ')">' +
+      '<div class="q">' + (i + 1) + '. ' + s.q + '</div>' +
+      '<div class="pl">' + (a ? (a + ' · ' + CLUES[a]) : '（先点一块残片，再点这里）') + '</div></div>';
+  });
+  let chips = '';
+  poolKeys.forEach(function(k){
+    const used = tbAns.indexOf(k) >= 0;
+    chips += '<button class="tb-chip' + (tbSel === k ? ' sel' : '') + (used ? ' used' : '') +
+      '" onclick="tbPick(\'' + k + '\')">' + k + ' · ' + CLUES[k] + '</button>';
+  });
+  app.innerHTML = '<div class="tb-wrap">' +
+    '<div class="tb-title">真 相 板</div>' +
+    '<div class="tb-sub">把四块残片，放回它们该在的位置。放错了也没关系，钟声会等你。</div>' +
+    '<div class="tb-slots">' + slots + '</div>' +
+    '<div class="tb-pool">' + chips + '</div>' +
+    '<div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap">' +
+      '<button class="btn" style="flex:1" onclick="tbReset()">重排</button>' +
+      '<button class="btn primary" style="flex:2" onclick="tbSubmit()">确认 · 让钟停下</button>' +
+    '</div>' +
+    '<div style="margin-top:10px"><button class="btn" onclick="tbGiveUp()">…… 我还没想清楚（离开）</button></div>' +
+    '</div>';
+  window.scrollTo({ top:0, behavior:'smooth' });
+}
+function tbPick(k){ tbSel = (tbSel === k ? null : k); tbDraw(); }
+function tbPlace(i){
+  if(tbSel){ tbAns[i] = tbSel; tbSel = null; }
+  else if(tbAns[i]){ tbAns[i] = null; }
+  SFX.click();
+  tbDraw();
+}
+function tbReset(){ tbAns = [null, null, null, null]; tbSel = null; tbDraw(); }
+function tbSubmit(){
+  if(tbAns.indexOf(null) >= 0){ toast('还有位置空着'); return; }
+  const ok = TB_SLOTS.every(function(s, i){ return tbAns[i] === s.k; });
+  if(ok){
+    SFX.bell();
+    toast('钟，停了。');
+    setTimeout(function(){ go('eTrue'); }, 600);
+    return;
+  }
+  tbFails++;
+  SFX.death();
+  toast(tbFails >= 2 ? '不对。镜子、族谱、循环、怀表——再想一遍。' : '不对。有东西放错了位置。');
+  const list = document.querySelectorAll('.tb-slot');
+  list.forEach(function(el){ el.classList.add('bad'); });
+  setTimeout(function(){ list.forEach(function(el){ el.classList.remove('bad'); }); }, 360);
+}
+function tbGiveUp(){ go('eNight'); }
+
+/* ---------- 结局长图（发群里攒赞） ---------- */
+function canvasWrap(g, text, x, y, maxW, lh){
+  let line = '', n = 0;
+  for(let i = 0; i < text.length; i++){
+    const test = line + text[i];
+    if(g.measureText(test).width > maxW && line){
+      g.fillText(line, x, y + n * lh); line = text[i]; n++;
+    } else { line = test; }
+  }
+  if(line){ g.fillText(line, x, y + n * lh); n++; }
+  return n;
+}
+function shareCard(){
+  const s = SCENES[curId];
+  if(!s || !s.ending){ toast('先走到一个结局'); return; }
+  const e = s.ending;
+  const W = 1080, H = 1440;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  const bgGrad = g.createLinearGradient(0, 0, 0, H);
+  bgGrad.addColorStop(0, '#0a0f16'); bgGrad.addColorStop(0.5, '#141d2a'); bgGrad.addColorStop(1, '#070a0f');
+  g.fillStyle = bgGrad; g.fillRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(120,150,190,.07)'; g.lineWidth = 1;
+  for(let x = 0; x < W; x += 54){ g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+  for(let y = 0; y < H; y += 54){ g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+  g.strokeStyle = 'rgba(251,191,36,.45)'; g.lineWidth = 3; g.strokeRect(48, 48, W - 96, H - 96);
+
+  g.fillStyle = '#f87171'; g.font = '600 32px "Microsoft YaHei","PingFang SC",sans-serif';
+  g.fillText('◈ 死亡回溯 / 24:00', 90, 142);
+  g.fillStyle = '#7f8fa3'; g.font = '20px Consolas,monospace';
+  g.fillText('DEATH LOOP : 24:00', 90, 178);
+
+  g.fillStyle = '#fbbf24'; g.font = '22px Consolas,monospace';
+  g.fillText(e.badge, 90, 274);
+  g.fillStyle = '#ffffff'; g.font = '700 72px "Microsoft YaHei","PingFang SC",sans-serif';
+  g.fillText(e.title, 90, 362);
+
+  g.fillStyle = '#c9d6e5'; g.font = '29px "Microsoft YaHei","PingFang SC",sans-serif';
+  let y = 440;
+  e.lines.split('\n').forEach(function(ln){
+    const n = canvasWrap(g, ln, 90, y, W - 190, 46);
+    y += n * 46 + 26;
+  });
+
+  g.fillStyle = '#8fa1b6'; g.font = '24px "Microsoft YaHei","PingFang SC",sans-serif';
+  const statLines = canvasWrap(g, e.stat, 90, H - 250, W - 190, 38);
+  g.fillStyle = '#6b7a8c'; g.font = '22px Consolas,monospace';
+  g.fillText('第 ' + game.loop + ' 次循环 · 残片 ' + game.clues.size + '/12 · 支线 ' + game.bond.size + '/4', 90, H - 250 + statLines * 38 + 40);
+  g.fillText('Monster AI+X 跨专业 AI 应用大赛 ｜ 选题① AI 文字冒险', 90, H - 110);
+  g.fillStyle = '#f87171'; g.font = '20px "Microsoft YaHei",sans-serif';
+  g.fillText('「午夜之前，别让任何人离开。」', 90, H - 76);
+
+  const url = cv.toDataURL('image/png');
+  openModal('长图已生成 · 手机可长按保存',
+    '<img src="' + url + '" style="width:100%;border-radius:8px;border:1px solid var(--line)" alt="">' +
+    '<a class="btn primary" href="' + url + '" download="死亡回溯-' + e.title + '.png" ' +
+    'style="display:block;text-align:center;text-decoration:none;margin-top:10px">⬇ 下载图片</a>');
+}
+
+/* ---------- 全局绑定 ---------- */
+window.pickGender = pickGender; window.beginGame = beginGame;
+window.showNewGame = showNewGame; window.continueGame = continueGame;
+window.go = go; window.restart = restart; window.showTitle = showTitle;
+window.showClueBook = showClueBook; window.showEndingBook = showEndingBook; window.closeModal = closeModal;
+window.showMenu = showMenu; window.showSettings = showSettings; window.setOpt = setOpt;
+window.showSavePanel = showSavePanel; window.doSave = doSave; window.delSave = delSave;
+window.loadSlot = loadSlot; window.showCGBook = showCGBook; window.openCG = openCG;
+window.showBacklog = showBacklog; window.showAchievements = showAchievements;
+window.showTruthBoard = showTruthBoard; window.tbPick = tbPick; window.tbPlace = tbPlace;
+window.tbReset = tbReset; window.tbSubmit = tbSubmit; window.tbGiveUp = tbGiveUp;
+window.shareCard = shareCard;
+
+document.getElementById('clueBtn').onclick = showClueBook;
+document.getElementById('endBtn').onclick = showEndingBook;
+document.getElementById('menuBtn').onclick = showMenu;
+modal.onclick = function(ev){ if(ev.target === modal) closeModal(); };
+
+document.addEventListener('keydown', function(ev){
+  if(ev.key === 'Escape'){
+    if(modal.classList.contains('show')) closeModal();
+    else if(curId) showMenu();
+    return;
+  }
+  if(modal.classList.contains('show')) return;
+  if(ev.key === 'Tab'){ ev.preventDefault(); showClueBook(); return; }
+  if(ev.key === ' ' || ev.key === 'Enter'){
+    if(skipFn){ ev.preventDefault(); skipFn(); return; }
+    const btns = Array.prototype.slice.call(document.querySelectorAll('#choices .btn'));
+    const next = btns.filter(function(b){ return b.textContent.indexOf('继续') >= 0; })[0];
+    if(next){ ev.preventDefault(); next.click(); }
+  }
+});
+
+/* 首次点击解锁音频 */
+document.addEventListener('pointerdown', function once(){
+  SFX.unlock();
+  document.removeEventListener('pointerdown', once);
+});
+
+applySettings();
+showTitle();
+</script>
+</body>
+</html>
