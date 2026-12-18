@@ -70,7 +70,7 @@
 
   /* 舞台文字层：只给文字一块「宣纸条」，不再整片白纱糊住立绘 */
   #overlay{position:absolute;left:0;right:0;bottom:0;padding:10px 12px 12px;background:none}
-  #overlay .paper{max-height:46%;overflow:hidden;padding:10px 15px 9px;border-radius:10px;
+  #overlay .paper{max-width:76%;margin:0 auto;max-height:46%;overflow:hidden;padding:10px 15px 9px;border-radius:10px;
     background:linear-gradient(180deg,rgba(250,247,240,.93) 0%,rgba(246,241,231,.97) 100%);
     border:1px solid rgba(122,92,62,.26);box-shadow:0 12px 28px rgba(0,0,0,.42)}
   #speaker{display:inline-block;font-family:consolas,monospace;font-size:13px;letter-spacing:1px;
@@ -256,6 +256,7 @@
   body.fs-l #msg{font-size:18.5px}
 
   @media (max-width:540px){
+    #overlay .paper{max-width:94%}
     #title-screen h1{font-size:26px}
     .char .emoji{font-size:5rem}
     #msg{font-size:15px}
